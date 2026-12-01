@@ -129,7 +129,7 @@
           </div>
           <div class="hud-stat">
             <span class="hud-label">Mission Status</span>
-            <span id="hud-status" class="hud-value status-standby">Standby</span>
+            <span id="hud-status" class="hud-value status-safe">SAFE</span>
           </div>
         </div>
 
@@ -140,6 +140,10 @@
 
       <div class="canvas-stage">
         <div id="canvas-frame" class="canvas-frame">
+          <div id="alert-banner" class="alert-banner hidden" role="status" aria-live="assertive">
+            <span class="alert-dot" aria-hidden="true"></span>
+            <span>WARNING! CAMERA DETECTED YOU!</span>
+          </div>
           <canvas id="game-canvas" aria-label="Camera Hacker Security Room Canvas">
             Your browser does not support HTML5 Canvas.
           </canvas>

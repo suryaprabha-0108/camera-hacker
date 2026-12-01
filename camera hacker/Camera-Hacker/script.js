@@ -1,9 +1,9 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 6 Script
+   G0331 Camera Hacker - Phase 7 Script
    Manages navigation, HUD controls, the 2D
-   security room canvas, player movement, and
-   futuristic security cameras with vision cones.
-   Detection and hacking come in later phases.
+   security room canvas, player movement,
+   security cameras, and vision cone detection.
+   Hacking mechanics come in later phases.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -24,6 +24,8 @@ const howToPlayBtn = document.getElementById("how-to-play-btn");
 const exitBtn = document.getElementById("exit-btn");
 const confirmExitBtn = document.getElementById("confirm-exit-btn");
 const backToMenuBtn = document.getElementById("back-to-menu-btn");
+const hudStatus = document.getElementById("hud-status");
+const alertBanner = document.getElementById("alert-banner");
 const exitTitle = document.getElementById("exit-title");
 const exitMessage = document.getElementById("exit-message");
 const backButtons = document.querySelectorAll('[data-action="back"]');
@@ -51,8 +53,9 @@ const keysPressed = new Set();
 let animationFrameId = null;
 let lastFrameTime = 0;
 let isGameScreenActive = false;
+let isPlayerDetected = false;
 
-// Security cameras placed inside the Training Room (detection comes in Phase 7+)
+// Security cameras placed inside the Training Room (hacking comes in later phases)
 const securityCameras = [
   {
     id: "CAM-01",
@@ -64,6 +67,7 @@ const securityCameras = [
     x: 0,
     y: 0,
     range: 140,
+    isDetecting: false,
   },
   {
     id: "CAM-02",
@@ -75,6 +79,7 @@ const securityCameras = [
     x: 0,
     y: 0,
     range: 150,
+    isDetecting: false,
   },
   {
     id: "CAM-03",
@@ -86,6 +91,7 @@ const securityCameras = [
     x: 0,
     y: 0,
     range: 150,
+    isDetecting: false,
   },
 ];
 
@@ -526,7 +532,77 @@ function syncCamerasToRoom(room) {
 }
 
 /**
+ * Wrap any angle difference cleanly into [-PI, PI].
+ */
+function normalizeAngle(angle) {
+  while (angle > Math.PI) {
+    angle -= Math.PI * 2;
+  }
+  while (angle < -Math.PI) {
+    angle += Math.PI * 2;
+  }
+  return angle;
+}
+
+/**
+ * Check whether the player is within a camera's range and vision cone angle.
+ */
+function isPlayerInCameraCone(cam, px, py) {
+  const dx = px - cam.x;
+  const dy = py - cam.y;
+  const distanceSq = dx * dx + dy * dy;
+
+  // 1. Check distance from camera
+  if (distanceSq > cam.range * cam.range) {
+    return false;
+  }
+
+  // 2. Check viewing angle relative to camera direction
+  const angleToPlayer = Math.atan2(dy, dx);
+  const angleDiff = Math.abs(normalizeAngle(angleToPlayer - cam.angle));
+
+  return angleDiff <= cam.fov / 2;
+}
+
+/**
+ * Update HUD Mission Status and alert banner based on detection state.
+ */
+function updateAlertUI(detected) {
+  if (detected) {
+    hudStatus.textContent = "DETECTED";
+    hudStatus.classList.remove("status-safe", "status-standby");
+    hudStatus.classList.add("status-detected");
+    alertBanner.classList.remove("hidden");
+    canvasFrame.classList.add("detected");
+  } else {
+    hudStatus.textContent = "SAFE";
+    hudStatus.classList.remove("status-detected", "status-standby");
+    hudStatus.classList.add("status-safe");
+    alertBanner.classList.add("hidden");
+    canvasFrame.classList.remove("detected");
+  }
+}
+
+/**
+ * Check all 3 cameras against the player's current position and update alert UI.
+ */
+function updateCameraDetection() {
+  let detectedByAny = false;
+
+  securityCameras.forEach((cam) => {
+    cam.isDetecting = isPlayerInCameraCone(cam, player.x, player.y);
+    if (cam.isDetecting) {
+      detectedByAny = true;
+    }
+  });
+
+  isPlayerDetected = detectedByAny;
+  updateAlertUI(isPlayerDetected);
+}
+
+/**
  * Draw subtle red transparent vision cones clipped inside the room floor.
+ * Brightens the cone if that camera currently detects the player.
  */
 function drawCameraVisionCones(room) {
   const innerX = room.x + room.wallThickness;
@@ -543,11 +619,15 @@ function drawCameraVisionCones(room) {
     const startAngle = cam.angle - cam.fov / 2;
     const endAngle = cam.angle + cam.fov / 2;
 
-    // Subtle red gradient fading outward from the camera lens
+    // Brighter red glow when this camera detects the player
+    const innerAlpha = cam.isDetecting ? 0.56 : 0.34;
+    const midAlpha = cam.isDetecting ? 0.3 : 0.16;
+    const outerAlpha = cam.isDetecting ? 0.1 : 0.03;
+
     const coneGradient = ctx.createRadialGradient(cam.x, cam.y, 6, cam.x, cam.y, cam.range);
-    coneGradient.addColorStop(0, "rgba(255, 46, 76, 0.34)");
-    coneGradient.addColorStop(0.65, "rgba(255, 46, 76, 0.16)");
-    coneGradient.addColorStop(1, "rgba(255, 46, 76, 0.03)");
+    coneGradient.addColorStop(0, `rgba(255, 46, 76, ${innerAlpha})`);
+    coneGradient.addColorStop(0.65, `rgba(255, 46, 76, ${midAlpha})`);
+    coneGradient.addColorStop(1, `rgba(255, 46, 76, ${outerAlpha})`);
 
     ctx.fillStyle = coneGradient;
     ctx.beginPath();
@@ -557,8 +637,8 @@ function drawCameraVisionCones(room) {
     ctx.fill();
 
     // Thin edge lines to make the viewing direction clearly readable
-    ctx.strokeStyle = "rgba(255, 77, 109, 0.38)";
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = cam.isDetecting ? "rgba(255, 77, 109, 0.85)" : "rgba(255, 77, 109, 0.38)";
+    ctx.lineWidth = cam.isDetecting ? 2 : 1.25;
     ctx.beginPath();
     ctx.moveTo(cam.x, cam.y);
     ctx.lineTo(cam.x + Math.cos(startAngle) * cam.range, cam.y + Math.sin(startAngle) * cam.range);
@@ -674,6 +754,9 @@ function renderCanvas(width, height) {
 
   const room = getRoomBounds(width, height);
   syncCamerasToRoom(room);
+  syncPlayerToRoom(room);
+  updateCameraDetection();
+
   drawFloorGrid(room);
   drawCameraVisionCones(room);
   drawRoomWalls(room);
@@ -731,6 +814,11 @@ function startGameLoop() {
 function stopGameLoop() {
   isGameScreenActive = false;
   keysPressed.clear();
+  isPlayerDetected = false;
+  securityCameras.forEach((cam) => {
+    cam.isDetecting = false;
+  });
+  updateAlertUI(false);
   if (animationFrameId !== null) {
     window.cancelAnimationFrame(animationFrameId);
     animationFrameId = null;
@@ -745,6 +833,11 @@ function resetPlayerPosition() {
   player.relX = 0.11;
   player.relY = 0.5;
   player.facing = 1;
+  isPlayerDetected = false;
+  securityCameras.forEach((cam) => {
+    cam.isDetecting = false;
+  });
+  updateAlertUI(false);
 }
 
 /**
