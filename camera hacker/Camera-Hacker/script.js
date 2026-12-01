@@ -1,8 +1,9 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 5 Script
+   G0331 Camera Hacker - Phase 6 Script
    Manages navigation, HUD controls, the 2D
-   security room canvas, player rendering, and
-   smooth WASD / Arrow Key player movement.
+   security room canvas, player movement, and
+   futuristic security cameras with vision cones.
+   Detection and hacking come in later phases.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -50,6 +51,43 @@ const keysPressed = new Set();
 let animationFrameId = null;
 let lastFrameTime = 0;
 let isGameScreenActive = false;
+
+// Security cameras placed inside the Training Room (detection comes in Phase 7+)
+const securityCameras = [
+  {
+    id: "CAM-01",
+    relX: 0.14,
+    relY: 0.06,
+    angle: Math.PI * 0.25, // Facing down-right
+    fov: Math.PI / 3.4, // ~53 degree vision cone
+    rangeRatio: 0.34,
+    x: 0,
+    y: 0,
+    range: 140,
+  },
+  {
+    id: "CAM-02",
+    relX: 0.94,
+    relY: 0.07,
+    angle: Math.PI * 0.76, // Facing down-left
+    fov: Math.PI / 3.4,
+    rangeRatio: 0.36,
+    x: 0,
+    y: 0,
+    range: 150,
+  },
+  {
+    id: "CAM-03",
+    relX: 0.93,
+    relY: 0.92,
+    angle: -Math.PI * 0.76, // Facing up-left
+    fov: Math.PI / 3.4,
+    rangeRatio: 0.36,
+    x: 0,
+    y: 0,
+    range: 150,
+  },
+];
 
 /**
  * Calculate responsive security room dimensions inside the canvas.
@@ -466,6 +504,140 @@ function drawPlayer(room) {
 }
 
 /**
+ * Compute pixel coordinates and cone range for all security cameras
+ * while keeping every camera strictly inside the Training Room walls.
+ */
+function syncCamerasToRoom(room) {
+  const innerX = room.x + room.wallThickness;
+  const innerY = room.y + room.wallThickness;
+  const innerW = room.width - room.wallThickness * 2;
+  const innerH = room.height - room.wallThickness * 2;
+  const camMargin = 16;
+  const roomScale = Math.min(innerW, innerH);
+
+  securityCameras.forEach((cam) => {
+    const targetX = innerX + innerW * cam.relX;
+    const targetY = innerY + innerH * cam.relY;
+
+    cam.x = Math.max(innerX + camMargin, Math.min(innerX + innerW - camMargin, targetX));
+    cam.y = Math.max(innerY + camMargin, Math.min(innerY + innerH - camMargin, targetY));
+    cam.range = Math.max(95, Math.min(240, roomScale * cam.rangeRatio * 1.45));
+  });
+}
+
+/**
+ * Draw subtle red transparent vision cones clipped inside the room floor.
+ */
+function drawCameraVisionCones(room) {
+  const innerX = room.x + room.wallThickness;
+  const innerY = room.y + room.wallThickness;
+  const innerW = room.width - room.wallThickness * 2;
+  const innerH = room.height - room.wallThickness * 2;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(innerX, innerY, innerW, innerH);
+  ctx.clip();
+
+  securityCameras.forEach((cam) => {
+    const startAngle = cam.angle - cam.fov / 2;
+    const endAngle = cam.angle + cam.fov / 2;
+
+    // Subtle red gradient fading outward from the camera lens
+    const coneGradient = ctx.createRadialGradient(cam.x, cam.y, 6, cam.x, cam.y, cam.range);
+    coneGradient.addColorStop(0, "rgba(255, 46, 76, 0.34)");
+    coneGradient.addColorStop(0.65, "rgba(255, 46, 76, 0.16)");
+    coneGradient.addColorStop(1, "rgba(255, 46, 76, 0.03)");
+
+    ctx.fillStyle = coneGradient;
+    ctx.beginPath();
+    ctx.moveTo(cam.x, cam.y);
+    ctx.arc(cam.x, cam.y, cam.range, startAngle, endAngle);
+    ctx.closePath();
+    ctx.fill();
+
+    // Thin edge lines to make the viewing direction clearly readable
+    ctx.strokeStyle = "rgba(255, 77, 109, 0.38)";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(cam.x, cam.y);
+    ctx.lineTo(cam.x + Math.cos(startAngle) * cam.range, cam.y + Math.sin(startAngle) * cam.range);
+    ctx.moveTo(cam.x, cam.y);
+    ctx.lineTo(cam.x + Math.cos(endAngle) * cam.range, cam.y + Math.sin(endAngle) * cam.range);
+    ctx.stroke();
+  });
+
+  ctx.restore();
+}
+
+/**
+ * Draw a single futuristic dark-grey CCTV camera rotated toward its view angle.
+ */
+function drawCameraUnit(cam) {
+  ctx.save();
+  ctx.translate(cam.x, cam.y);
+  ctx.rotate(cam.angle);
+
+  // Mounting joint / base plate behind the camera
+  ctx.fillStyle = "#1b232e";
+  ctx.strokeStyle = "#526277";
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.arc(-6, 0, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Dark grey futuristic CCTV housing body
+  ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+  ctx.shadowBlur = 6;
+  ctx.fillStyle = "#2b3544";
+  traceRoundedRect(-8, -6.5, 19, 13, 3);
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "#6c7c93";
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+
+  // Top metallic accent plate
+  ctx.fillStyle = "#3c4a5e";
+  ctx.fillRect(-5, -4, 10, 3);
+
+  // Front lens barrel
+  ctx.fillStyle = "#18202a";
+  ctx.fillRect(10, -4.5, 5, 9);
+  ctx.strokeStyle = "#5d6e84";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(10, -4.5, 5, 9);
+
+  // Glowing red camera lens
+  ctx.shadowColor = "rgba(255, 46, 76, 0.9)";
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = "#ff2e4c";
+  ctx.beginPath();
+  ctx.arc(15, 0, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Small red indicator light on top of the camera body
+  ctx.shadowBlur = 5;
+  ctx.fillStyle = "#ff5c77";
+  ctx.beginPath();
+  ctx.arc(-2, -3.5, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * Render all security cameras inside the Training Room.
+ */
+function drawSecurityCameras() {
+  securityCameras.forEach((cam) => {
+    drawCameraUnit(cam);
+  });
+}
+
+/**
  * Resize the canvas internal drawing buffer to match its
  * container size and device pixel ratio for sharp graphics.
  */
@@ -501,9 +673,12 @@ function renderCanvas(width, height) {
   ctx.fillRect(0, 0, width, height);
 
   const room = getRoomBounds(width, height);
+  syncCamerasToRoom(room);
   drawFloorGrid(room);
+  drawCameraVisionCones(room);
   drawRoomWalls(room);
   drawPlayer(room);
+  drawSecurityCameras();
 }
 
 /**
