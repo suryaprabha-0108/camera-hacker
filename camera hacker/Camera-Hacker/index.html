@@ -10,11 +10,6 @@
 <body>
   <!-- Main wrapper keeps the game centered and responsive -->
   <main id="game-container">
-    <!-- HTML5 Canvas prepared for future 2D gameplay -->
-    <canvas id="game-canvas" aria-label="Camera Hacker Game Canvas">
-      Your browser does not support HTML5 Canvas.
-    </canvas>
-
     <!-- Title / Main Menu screen overlay shown when the game loads -->
     <section id="title-screen" class="screen" aria-labelledby="game-title">
       <div class="title-card">
@@ -119,15 +114,36 @@
       </div>
     </section>
 
-    <!-- Level 1 Placeholder screen -->
-    <section id="level-placeholder-screen" class="screen hidden" aria-labelledby="placeholder-title">
-      <div class="panel-card">
-        <p class="system-tag">LEVEL 01 // TRAINING ROOM</p>
-        <h2 id="placeholder-title" class="screen-heading">Level 1 Coming in Phase 10</h2>
-        <p class="panel-message">
-          The 2D canvas is active and ready. Camera security systems and puzzle gameplay will be built in upcoming phases.
-        </p>
-        <button class="btn btn-back" data-action="back" type="button">Back</button>
+    <!-- Game Area screen (Phase 3: HUD + HTML5 Canvas) -->
+    <section id="game-screen" class="screen game-screen hidden" aria-label="Game Area">
+      <header class="game-hud">
+        <div class="hud-brand">
+          <span class="hud-title">CAMERA HACKER</span>
+          <span class="hud-level">Level 01: Training Room</span>
+        </div>
+
+        <div class="hud-stats">
+          <div class="hud-stat">
+            <span class="hud-label">Timer</span>
+            <span id="hud-timer" class="hud-value">00:00</span>
+          </div>
+          <div class="hud-stat">
+            <span class="hud-label">Mission Status</span>
+            <span id="hud-status" class="hud-value status-standby">Standby</span>
+          </div>
+        </div>
+
+        <button id="back-to-menu-btn" class="btn btn-back hud-back-btn" type="button">
+          Back to Menu
+        </button>
+      </header>
+
+      <div class="canvas-stage">
+        <div id="canvas-frame" class="canvas-frame">
+          <canvas id="game-canvas" aria-label="Camera Hacker Security Room Canvas">
+            Your browser does not support HTML5 Canvas.
+          </canvas>
+        </div>
       </div>
     </section>
 
