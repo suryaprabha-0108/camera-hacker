@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G0331 Camera Hacker</title>
+  <!-- Connect the stylesheet -->
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Main wrapper keeps the game centered and responsive -->
+  <main id="game-container">
+    <!-- HTML5 Canvas prepared for future 2D gameplay -->
+    <canvas id="game-canvas" aria-label="Camera Hacker Game Canvas">
+      Your browser does not support HTML5 Canvas.
+    </canvas>
+
+    <!-- Title / Main Menu screen overlay shown when the game loads -->
+    <section id="title-screen" class="screen" aria-labelledby="game-title">
+      <div class="title-card">
+        <p class="system-tag">NODE // G0331</p>
+        <h1 id="game-title">CAMERA HACKER</h1>
+        <p class="subtitle">Hack the cameras. Escape the system.</p>
+        <nav class="menu-buttons" aria-label="Main Menu">
+          <button id="start-btn" class="btn btn-primary" type="button">Start Game</button>
+          <button id="how-to-play-btn" class="btn btn-secondary" type="button">How to Play</button>
+          <button id="exit-btn" class="btn btn-danger" type="button">Exit</button>
+        </nav>
+      </div>
+    </section>
+
+    <!-- Level Selection screen -->
+    <section id="level-select-screen" class="screen hidden" aria-labelledby="level-select-title">
+      <div class="panel-card">
+        <p class="system-tag">MISSION SELECT // 05 LEVELS</p>
+        <h2 id="level-select-title" class="screen-heading">Select Level</h2>
+
+        <div class="level-list" role="list">
+          <button class="level-card unlocked" data-level="1" type="button">
+            <span class="level-info">
+              <span class="level-number">LEVEL 01</span>
+              <span class="level-name">Training Room</span>
+            </span>
+            <span class="level-status unlocked-badge">Unlocked</span>
+          </button>
+
+          <button class="level-card locked" data-level="2" type="button" disabled aria-disabled="true">
+            <span class="level-info">
+              <span class="level-number">LEVEL 02</span>
+              <span class="level-name">Moving Blockers</span>
+            </span>
+            <span class="level-status locked-badge">
+              <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 1 1 4 0v3h-4V7Z" />
+              </svg>
+              Locked
+            </span>
+          </button>
+
+          <button class="level-card locked" data-level="3" type="button" disabled aria-disabled="true">
+            <span class="level-info">
+              <span class="level-number">LEVEL 03</span>
+              <span class="level-name">Multiple Cameras</span>
+            </span>
+            <span class="level-status locked-badge">
+              <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 1 1 4 0v3h-4V7Z" />
+              </svg>
+              Locked
+            </span>
+          </button>
+
+          <button class="level-card locked" data-level="4" type="button" disabled aria-disabled="true">
+            <span class="level-info">
+              <span class="level-number">LEVEL 04</span>
+              <span class="level-name">Laser Security</span>
+            </span>
+            <span class="level-status locked-badge">
+              <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 1 1 4 0v3h-4V7Z" />
+              </svg>
+              Locked
+            </span>
+          </button>
+
+          <button class="level-card locked" data-level="5" type="button" disabled aria-disabled="true">
+            <span class="level-info">
+              <span class="level-number">LEVEL 05</span>
+              <span class="level-name">Final Mission</span>
+            </span>
+            <span class="level-status locked-badge">
+              <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 1 1 4 0v3h-4V7Z" />
+              </svg>
+              Locked
+            </span>
+          </button>
+        </div>
+
+        <button class="btn btn-back" data-action="back" type="button">Back</button>
+      </div>
+    </section>
+
+    <!-- How to Play screen -->
+    <section id="how-to-play-screen" class="screen hidden" aria-labelledby="how-to-play-title">
+      <div class="panel-card">
+        <p class="system-tag">BRIEFING // PROTOCOL</p>
+        <h2 id="how-to-play-title" class="screen-heading">How to Play</h2>
+
+        <ol class="instructions-list">
+          <li>Enter the security room.</li>
+          <li>Observe the security cameras.</li>
+          <li>Find the correct camera sequence.</li>
+          <li>Disable cameras in the correct order.</li>
+          <li>Complete the mission to win.</li>
+        </ol>
+
+        <button class="btn btn-back" data-action="back" type="button">Back</button>
+      </div>
+    </section>
+
+    <!-- Level 1 Placeholder screen -->
+    <section id="level-placeholder-screen" class="screen hidden" aria-labelledby="placeholder-title">
+      <div class="panel-card">
+        <p class="system-tag">LEVEL 01 // TRAINING ROOM</p>
+        <h2 id="placeholder-title" class="screen-heading">Level 1 Coming in Phase 10</h2>
+        <p class="panel-message">
+          The 2D canvas is active and ready. Camera security systems and puzzle gameplay will be built in upcoming phases.
+        </p>
+        <button class="btn btn-back" data-action="back" type="button">Back</button>
+      </div>
+    </section>
+
+    <!-- Exit Confirmation screen -->
+    <section id="exit-screen" class="screen hidden" aria-labelledby="exit-title">
+      <div class="panel-card">
+        <p class="system-tag">SYSTEM // DISCONNECT</p>
+        <h2 id="exit-title" class="screen-heading">Exit Game?</h2>
+        <p id="exit-message" class="panel-message">
+          Are you sure you want to exit Camera Hacker? Browsers cannot close tabs automatically, so you can confirm below or return to the menu.
+        </p>
+        <div class="menu-buttons">
+          <button id="confirm-exit-btn" class="btn btn-danger" type="button">Confirm Exit</button>
+          <button class="btn btn-back" data-action="back" type="button">Back</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Connect the JavaScript file after the HTML elements exist -->
+  <script src="script.js"></script>
+</body>
+</html>

@@ -1,0 +1,363 @@
+/* =========================================
+   G0331 Camera Hacker - Phase 2 Stylesheet
+   ========================================= */
+
+/* Theme color variables for easy editing */
+:root {
+  --bg-dark: #05080f;
+  --bg-panel: rgba(10, 18, 30, 0.88);
+  --bg-card: rgba(13, 24, 40, 0.9);
+  --grid-line: rgba(0, 240, 255, 0.07);
+  --accent-cyan: #00f0ff;
+  --accent-green: #00ff9d;
+  --accent-red: #ff4d6d;
+  --text-main: #e8f4ff;
+  --text-muted: #8ea6bf;
+  --border-glow: rgba(0, 240, 255, 0.35);
+}
+
+/* Reset spacing and sizing across browsers */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  background-color: var(--bg-dark);
+  color: var(--text-main);
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  overflow: hidden;
+}
+
+/* Full-screen responsive container */
+#game-container {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh; /* Handles mobile browser bars accurately */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at center, rgba(0, 240, 255, 0.1) 0%, transparent 60%),
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px),
+    var(--bg-dark);
+  background-size: 100% 100%, 40px 40px, 40px 40px, 100% 100%;
+}
+
+/* HTML5 Canvas fills the container cleanly */
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Overlay screens that sit on top of the canvas */
+.screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  overflow-y: auto;
+  background: radial-gradient(circle at center, rgba(5, 8, 15, 0.45), rgba(5, 8, 15, 0.92));
+  transition: opacity 0.3s ease, visibility 0.3s ease;
+}
+
+/* Class toggled by JavaScript to hide inactive screens */
+.screen.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Centered futuristic cards */
+.title-card,
+.panel-card {
+  width: 100%;
+  max-width: 640px;
+  margin: auto;
+  padding: clamp(1.75rem, 4.5vw, 3rem) clamp(1.25rem, 4vw, 2.75rem);
+  text-align: center;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-glow);
+  border-radius: 14px;
+  box-shadow:
+    0 0 40px rgba(0, 240, 255, 0.14),
+    inset 0 0 24px rgba(0, 240, 255, 0.05);
+  backdrop-filter: blur(8px);
+}
+
+.system-tag {
+  display: inline-block;
+  margin-bottom: 1rem;
+  padding: 0.3rem 0.85rem;
+  font-size: clamp(0.7rem, 1.5vw, 0.82rem);
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  color: var(--accent-green);
+  border: 1px solid rgba(0, 255, 157, 0.35);
+  border-radius: 999px;
+  background: rgba(0, 255, 157, 0.08);
+}
+
+#game-title {
+  font-size: clamp(2rem, 6vw, 3.75rem);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  line-height: 1.1;
+  color: var(--text-main);
+  text-shadow: 0 0 18px rgba(0, 240, 255, 0.45);
+}
+
+.subtitle {
+  margin-top: 1rem;
+  margin-bottom: 2.25rem;
+  font-size: clamp(0.95rem, 2.2vw, 1.2rem);
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+}
+
+/* Shared menu button layout & styles */
+.menu-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  max-width: 320px;
+  margin: 0 auto;
+}
+
+.btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 0.9rem 2rem;
+  font-size: clamp(0.92rem, 2vw, 1.02rem);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  border-radius: 8px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease, background-color 0.2s ease;
+}
+
+.btn:hover {
+  transform: translateY(-2px);
+}
+
+.btn:active {
+  transform: translateY(0);
+}
+
+.btn:focus-visible,
+.level-card:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 4px;
+}
+
+/* Primary button (Start Game) */
+.btn-primary {
+  color: var(--bg-dark);
+  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-green));
+  border: none;
+  box-shadow: 0 0 20px rgba(0, 240, 255, 0.35);
+}
+
+.btn-primary:hover {
+  box-shadow: 0 0 28px rgba(0, 240, 255, 0.6);
+  filter: brightness(1.06);
+}
+
+/* Secondary & Back buttons */
+.btn-secondary,
+.btn-back {
+  color: var(--accent-cyan);
+  background: rgba(0, 240, 255, 0.08);
+  border: 1px solid rgba(0, 240, 255, 0.45);
+  box-shadow: 0 0 14px rgba(0, 240, 255, 0.12);
+}
+
+.btn-secondary:hover,
+.btn-back:hover {
+  background: rgba(0, 240, 255, 0.16);
+  box-shadow: 0 0 22px rgba(0, 240, 255, 0.3);
+}
+
+/* Exit / Danger button */
+.btn-danger {
+  color: var(--accent-red);
+  background: rgba(255, 77, 109, 0.08);
+  border: 1px solid rgba(255, 77, 109, 0.45);
+  box-shadow: 0 0 14px rgba(255, 77, 109, 0.12);
+}
+
+.btn-danger:hover {
+  background: rgba(255, 77, 109, 0.18);
+  box-shadow: 0 0 22px rgba(255, 77, 109, 0.35);
+}
+
+/* Sub-screen headings and text */
+.screen-heading {
+  font-size: clamp(1.5rem, 4vw, 2.2rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-main);
+  text-shadow: 0 0 14px rgba(0, 240, 255, 0.35);
+  margin-bottom: 1.5rem;
+}
+
+.panel-message {
+  color: var(--text-muted);
+  font-size: clamp(0.95rem, 2vw, 1.05rem);
+  line-height: 1.6;
+  margin-bottom: 1.75rem;
+}
+
+/* Level Selection list */
+.level-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 1.75rem;
+}
+
+.level-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.95rem 1.2rem;
+  text-align: left;
+  background: var(--bg-card);
+  border: 1px solid rgba(0, 240, 255, 0.28);
+  border-radius: 10px;
+  color: var(--text-main);
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.level-card.unlocked {
+  cursor: pointer;
+  border-color: rgba(0, 255, 157, 0.5);
+  box-shadow: 0 0 16px rgba(0, 255, 157, 0.12);
+}
+
+.level-card.unlocked:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-green);
+  box-shadow: 0 0 24px rgba(0, 255, 157, 0.28);
+}
+
+.level-card.locked {
+  cursor: not-allowed;
+  opacity: 0.55;
+  border-color: rgba(142, 166, 191, 0.22);
+}
+
+.level-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.level-number {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--accent-cyan);
+}
+
+.level-card.locked .level-number {
+  color: var(--text-muted);
+}
+
+.level-name {
+  font-size: clamp(0.98rem, 2.2vw, 1.1rem);
+  font-weight: 600;
+}
+
+.level-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.unlocked-badge {
+  color: var(--accent-green);
+  background: rgba(0, 255, 157, 0.12);
+  border: 1px solid rgba(0, 255, 157, 0.4);
+}
+
+.locked-badge {
+  color: var(--text-muted);
+  background: rgba(142, 166, 191, 0.1);
+  border: 1px solid rgba(142, 166, 191, 0.25);
+}
+
+.lock-icon {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+/* How to Play instruction list */
+.instructions-list {
+  list-style-position: inside;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 1.75rem;
+  padding: 1.15rem 1.25rem;
+  background: var(--bg-card);
+  border: 1px solid rgba(0, 240, 255, 0.2);
+  border-radius: 10px;
+}
+
+.instructions-list li {
+  color: var(--text-main);
+  font-size: clamp(0.94rem, 2vw, 1.05rem);
+  line-height: 1.5;
+}
+
+.instructions-list li::marker {
+  color: var(--accent-cyan);
+  font-weight: 700;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Small-screen adjustments */
+@media (max-width: 480px) {
+  .title-card,
+  .panel-card {
+    border-radius: 10px;
+  }
+
+  .menu-buttons {
+    max-width: 100%;
+  }
+
+  .btn {
+    width: 100%;
+    padding: 0.85rem 1.25rem;
+  }
+
+  .level-card {
+    padding: 0.85rem 1rem;
+  }
+}
