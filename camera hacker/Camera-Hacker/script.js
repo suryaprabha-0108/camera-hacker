@@ -1,8 +1,8 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 4 Script
+   G0331 Camera Hacker - Phase 5 Script
    Manages navigation, HUD controls, the 2D
-   security room canvas, and the player character.
-   Movement and hacking come in later phases.
+   security room canvas, player rendering, and
+   smooth WASD / Arrow Key player movement.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -31,7 +31,7 @@ const levelCards = document.querySelectorAll(".level-card");
 // Keep track of visited screens so Back always returns to the previous menu
 const navigationHistory = ["title-screen"];
 
-// Player character state (position stored relative to room floor, movement comes in Phase 5)
+// Player character state (position stored relative to room floor for responsive scaling)
 const player = {
   relX: 0.11,
   relY: 0.5,
@@ -39,7 +39,17 @@ const player = {
   y: 0,
   width: 28,
   height: 36,
+  speed: 220, // pixels per second
+  facing: 1, // 1 = facing right, -1 = facing left
 };
+
+// Track currently pressed movement keys
+const keysPressed = new Set();
+
+// Animation loop state
+let animationFrameId = null;
+let lastFrameTime = 0;
+let isGameScreenActive = false;
 
 /**
  * Calculate responsive security room dimensions inside the canvas.
@@ -166,6 +176,24 @@ function drawRoomMarkers(room) {
 }
 
 /**
+ * Return the interior partition walls inside the Training Room.
+ * Shared by both rendering and collision detection.
+ */
+function getInteriorWalls(room) {
+  const innerX = room.x + room.wallThickness;
+  const innerY = room.y + room.wallThickness;
+  const innerW = room.width - room.wallThickness * 2;
+  const innerH = room.height - room.wallThickness * 2;
+  const thick = room.wallThickness * 1.15;
+
+  return [
+    { x: innerX + innerW * 0.25, y: innerY + innerH * 0.2, width: thick, height: innerH * 0.35 },
+    { x: innerX + innerW * 0.68, y: innerY + innerH * 0.45, width: thick, height: innerH * 0.35 },
+    { x: innerX + innerW * 0.38, y: innerY + innerH * 0.7, width: innerW * 0.24, height: thick },
+  ];
+}
+
+/**
  * Draw the outer security room walls, neon corners, and simple interior dividers.
  */
 function drawRoomWalls(room) {
@@ -181,16 +209,12 @@ function drawRoomWalls(room) {
   drawWallBlock(x, y, wallThickness, height, "#00f0ff");
   drawWallBlock(x + width - wallThickness, y, wallThickness, height, "#00f0ff");
 
-  // Simple interior training room partition walls (responsive percentages)
-  const innerX = x + wallThickness;
-  const innerY = y + wallThickness;
-  const innerW = width - wallThickness * 2;
-  const innerH = height - wallThickness * 2;
-
+  // Simple interior training room partition walls
   ctx.shadowColor = "rgba(0, 255, 157, 0.4)";
-  drawWallBlock(innerX + innerW * 0.25, innerY + innerH * 0.2, wallThickness * 1.15, innerH * 0.35, "#00ff9d");
-  drawWallBlock(innerX + innerW * 0.68, innerY + innerH * 0.45, wallThickness * 1.15, innerH * 0.35, "#00ff9d");
-  drawWallBlock(innerX + innerW * 0.38, innerY + innerH * 0.7, innerW * 0.24, wallThickness * 1.15, "#00ff9d");
+  const interiorWalls = getInteriorWalls(room);
+  interiorWalls.forEach((wall) => {
+    drawWallBlock(wall.x, wall.y, wall.width, wall.height, "#00ff9d");
+  });
 
   // Neon green corner nodes on the room frame
   const cornerSize = wallThickness + 4;
@@ -206,9 +230,9 @@ function drawRoomWalls(room) {
 }
 
 /**
- * Compute responsive player size and clamp position inside the Training Room walls.
+ * Sync player pixel size and clamped position from relative room coordinates.
  */
-function updatePlayerInRoom(room) {
+function syncPlayerToRoom(room) {
   const innerX = room.x + room.wallThickness;
   const innerY = room.y + room.wallThickness;
   const innerW = room.width - room.wallThickness * 2;
@@ -218,9 +242,9 @@ function updatePlayerInRoom(room) {
   player.width = baseScale * 0.82;
   player.height = baseScale * 1.1;
 
-  const halfW = player.width * 0.65;
-  const halfH = player.height * 0.65;
-  const margin = 6;
+  const halfW = player.width * 0.62;
+  const halfH = player.height * 0.62;
+  const margin = 4;
 
   const targetX = innerX + innerW * player.relX;
   const targetY = innerY + innerH * player.relY;
@@ -228,6 +252,118 @@ function updatePlayerInRoom(room) {
   // Keep the player safely inside the Training Room boundaries
   player.x = Math.max(innerX + halfW + margin, Math.min(innerX + innerW - halfW - margin, targetX));
   player.y = Math.max(innerY + halfH + margin, Math.min(innerY + innerH - halfH - margin, targetY));
+}
+
+/**
+ * Check whether two axis-aligned rectangles overlap.
+ */
+function rectsOverlap(a, b) {
+  return (
+    a.x < b.x + b.width &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.height &&
+    a.y + a.height > b.y
+  );
+}
+
+/**
+ * Update player position smoothly based on pressed keyboard controls
+ * while preventing movement through outer or interior room walls.
+ */
+function updatePlayer(deltaTime, width, height) {
+  if (deltaTime <= 0 || width <= 0 || height <= 0) {
+    return;
+  }
+
+  let moveX = 0;
+  let moveY = 0;
+
+  if (keysPressed.has("w") || keysPressed.has("arrowup")) {
+    moveY -= 1;
+  }
+  if (keysPressed.has("s") || keysPressed.has("arrowdown")) {
+    moveY += 1;
+  }
+  if (keysPressed.has("a") || keysPressed.has("arrowleft")) {
+    moveX -= 1;
+  }
+  if (keysPressed.has("d") || keysPressed.has("arrowright")) {
+    moveX += 1;
+  }
+
+  if (moveX === 0 && moveY === 0) {
+    return;
+  }
+
+  // Normalize diagonal input so diagonal speed matches straight movement
+  if (moveX !== 0 && moveY !== 0) {
+    const length = Math.hypot(moveX, moveY);
+    moveX /= length;
+    moveY /= length;
+  }
+
+  if (moveX > 0) {
+    player.facing = 1;
+  } else if (moveX < 0) {
+    player.facing = -1;
+  }
+
+  const room = getRoomBounds(width, height);
+  syncPlayerToRoom(room);
+
+  const innerX = room.x + room.wallThickness;
+  const innerY = room.y + room.wallThickness;
+  const innerW = room.width - room.wallThickness * 2;
+  const innerH = room.height - room.wallThickness * 2;
+
+  const halfW = player.width * 0.62;
+  const halfH = player.height * 0.62;
+  const margin = 4;
+
+  const minX = innerX + halfW + margin;
+  const maxX = innerX + innerW - halfW - margin;
+  const minY = innerY + halfH + margin;
+  const maxY = innerY + innerH - halfH - margin;
+
+  const stepDistance = player.speed * deltaTime;
+  const interiorWalls = getInteriorWalls(room);
+
+  // Move horizontally first and resolve collisions
+  let nextX = Math.max(minX, Math.min(maxX, player.x + moveX * stepDistance));
+  const boxX = {
+    x: nextX - halfW,
+    y: player.y - halfH,
+    width: halfW * 2,
+    height: halfH * 2,
+  };
+  for (const wall of interiorWalls) {
+    if (rectsOverlap(boxX, wall)) {
+      nextX = player.x;
+      break;
+    }
+  }
+
+  // Move vertically next and resolve collisions
+  let nextY = Math.max(minY, Math.min(maxY, player.y + moveY * stepDistance));
+  const boxY = {
+    x: nextX - halfW,
+    y: nextY - halfH,
+    width: halfW * 2,
+    height: halfH * 2,
+  };
+  for (const wall of interiorWalls) {
+    if (rectsOverlap(boxY, wall)) {
+      nextY = player.y;
+      break;
+    }
+  }
+
+  player.x = nextX;
+  player.y = nextY;
+
+  // Store updated normalized coordinates for responsive window resizing
+  player.relX = (player.x - innerX) / innerW;
+  player.relY = (player.y - innerY) / innerH;
 }
 
 /**
@@ -252,9 +388,9 @@ function traceRoundedRect(rx, ry, rw, rh, radius) {
  * Draw the 2D futuristic hacker / security-agent character on the canvas.
  */
 function drawPlayer(room) {
-  updatePlayerInRoom(room);
+  syncPlayerToRoom(room);
 
-  const { x, y, width, height } = player;
+  const { x, y, width, height, facing } = player;
   const headRadius = width * 0.34;
   const bodyWidth = width;
   const bodyHeight = height * 0.56;
@@ -293,9 +429,10 @@ function drawPlayer(room) {
   ctx.stroke();
 
   // Glowing cyber wrist / chest indicator
+  const wristX = facing >= 0 ? bodyX + bodyWidth * 0.76 : bodyX + bodyWidth * 0.24;
   ctx.fillStyle = "#00f0ff";
   ctx.beginPath();
-  ctx.arc(bodyX + bodyWidth * 0.76, bodyY + bodyHeight * 0.45, Math.max(2, width * 0.08), 0, Math.PI * 2);
+  ctx.arc(wristX, bodyY + bodyHeight * 0.45, Math.max(2, width * 0.08), 0, Math.PI * 2);
   ctx.fill();
 
   // 4. Clearly visible hooded head
@@ -310,18 +447,20 @@ function drawPlayer(room) {
   ctx.lineWidth = 1.6;
   ctx.stroke();
 
-  // 5. Futuristic neon blue cyber visor facing right into the room
+  // 5. Futuristic neon blue cyber visor facing movement direction
   ctx.shadowBlur = 6;
   ctx.fillStyle = "#00f0ff";
   const visorW = headRadius * 1.15;
   const visorH = Math.max(4, headRadius * 0.46);
-  traceRoundedRect(headCenterX - visorW * 0.2, headCenterY - visorH / 2, visorW, visorH, 2);
+  const visorX = facing >= 0 ? headCenterX - visorW * 0.2 : headCenterX - visorW * 0.8;
+  traceRoundedRect(visorX, headCenterY - visorH / 2, visorW, visorH, 2);
   ctx.fill();
 
   // Bright visor core highlight
   ctx.shadowBlur = 0;
   ctx.fillStyle = "#c8fbff";
-  ctx.fillRect(headCenterX, headCenterY - visorH * 0.18, visorW * 0.55, visorH * 0.36);
+  const coreX = facing >= 0 ? headCenterX : headCenterX - visorW * 0.55;
+  ctx.fillRect(coreX, headCenterY - visorH * 0.18, visorW * 0.55, visorH * 0.36);
 
   ctx.restore();
 }
@@ -378,6 +517,62 @@ function resetExitScreen() {
 }
 
 /**
+ * Main game loop powered by requestAnimationFrame.
+ */
+function gameLoop(timestamp) {
+  if (!isGameScreenActive) {
+    animationFrameId = null;
+    return;
+  }
+
+  const deltaTime = lastFrameTime ? Math.min((timestamp - lastFrameTime) / 1000, 0.05) : 0;
+  lastFrameTime = timestamp;
+
+  const target = canvasFrame || canvas;
+  const rect = target.getBoundingClientRect();
+
+  if (rect.width > 0 && rect.height > 0) {
+    updatePlayer(deltaTime, rect.width, rect.height);
+    renderCanvas(rect.width, rect.height);
+  }
+
+  animationFrameId = window.requestAnimationFrame(gameLoop);
+}
+
+/**
+ * Start the requestAnimationFrame game loop when entering the game area.
+ */
+function startGameLoop() {
+  isGameScreenActive = true;
+  if (animationFrameId === null) {
+    lastFrameTime = 0;
+    animationFrameId = window.requestAnimationFrame(gameLoop);
+  }
+}
+
+/**
+ * Stop the game loop and clear held keys when leaving the game area.
+ */
+function stopGameLoop() {
+  isGameScreenActive = false;
+  keysPressed.clear();
+  if (animationFrameId !== null) {
+    window.cancelAnimationFrame(animationFrameId);
+    animationFrameId = null;
+  }
+  lastFrameTime = 0;
+}
+
+/**
+ * Reset the player to the Training Room entrance.
+ */
+function resetPlayerPosition() {
+  player.relX = 0.11;
+  player.relY = 0.5;
+  player.facing = 1;
+}
+
+/**
  * Display one screen by ID and hide all other screens.
  */
 function showScreen(screenId) {
@@ -393,10 +588,13 @@ function showScreen(screenId) {
     resetExitScreen();
   }
 
-  // Measure and draw the canvas once the game screen is visible
+  // Start or stop the game loop depending on whether the game area is visible
   if (screenId === "game-screen") {
     resizeCanvas();
     window.requestAnimationFrame(resizeCanvas);
+    startGameLoop();
+  } else {
+    stopGameLoop();
   }
 }
 
@@ -443,6 +641,7 @@ function handleLevelSelect(event) {
   }
 
   if (card.dataset.level === "1") {
+    resetPlayerPosition();
     navigateTo("game-screen");
   }
 }
@@ -458,12 +657,34 @@ function handleConfirmExit() {
 }
 
 /**
- * Support pressing Escape to go back to the previous menu.
+ * Track pressed movement keys and support pressing Escape to go back.
  */
 function handleKeyDown(event) {
-  if (event.key === "Escape") {
+  const key = event.key.toLowerCase();
+
+  if (key === "escape") {
     navigateBack();
+    return;
   }
+
+  if (isGameScreenActive && ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
+    event.preventDefault();
+    keysPressed.add(key);
+  }
+}
+
+/**
+ * Release movement keys when the user lets go of a key.
+ */
+function handleKeyUp(event) {
+  keysPressed.delete(event.key.toLowerCase());
+}
+
+/**
+ * Clear held keys if the browser tab loses focus.
+ */
+function handleWindowBlur() {
+  keysPressed.clear();
 }
 
 // 2. Wire up event listeners
@@ -483,6 +704,8 @@ levelCards.forEach((card) => {
 
 window.addEventListener("resize", resizeCanvas);
 window.addEventListener("keydown", handleKeyDown);
+window.addEventListener("keyup", handleKeyUp);
+window.addEventListener("blur", handleWindowBlur);
 
 if (typeof ResizeObserver !== "undefined" && canvasFrame) {
   const frameObserver = new ResizeObserver(resizeCanvas);
