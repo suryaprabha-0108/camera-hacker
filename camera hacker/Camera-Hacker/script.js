@@ -1,8 +1,8 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 3 Script
-   Manages navigation, HUD controls, and the
-   2D security room canvas environment.
-   Gameplay mechanics come in later phases.
+   G0331 Camera Hacker - Phase 4 Script
+   Manages navigation, HUD controls, the 2D
+   security room canvas, and the player character.
+   Movement and hacking come in later phases.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -30,6 +30,16 @@ const levelCards = document.querySelectorAll(".level-card");
 
 // Keep track of visited screens so Back always returns to the previous menu
 const navigationHistory = ["title-screen"];
+
+// Player character state (position stored relative to room floor, movement comes in Phase 5)
+const player = {
+  relX: 0.11,
+  relY: 0.5,
+  x: 0,
+  y: 0,
+  width: 28,
+  height: 36,
+};
 
 /**
  * Calculate responsive security room dimensions inside the canvas.
@@ -144,13 +154,13 @@ function drawRoomMarkers(room) {
   ctx.fillStyle = "#00ff9d";
   ctx.fillRect(x, gateY, wallThickness, gateHeight);
   ctx.textAlign = "left";
-  ctx.fillText("ENTRY", x + wallThickness + 8, y + height / 2);
+  ctx.fillText("ENTRY", x + wallThickness + 6, gateY - 8);
 
   // Right exit bay marker
   ctx.fillStyle = "#00f0ff";
   ctx.fillRect(x + width - wallThickness, gateY, wallThickness, gateHeight);
   ctx.textAlign = "right";
-  ctx.fillText("EXIT", x + width - wallThickness - 8, y + height / 2);
+  ctx.fillText("EXIT", x + width - wallThickness - 6, gateY - 8);
 
   ctx.restore();
 }
@@ -196,6 +206,127 @@ function drawRoomWalls(room) {
 }
 
 /**
+ * Compute responsive player size and clamp position inside the Training Room walls.
+ */
+function updatePlayerInRoom(room) {
+  const innerX = room.x + room.wallThickness;
+  const innerY = room.y + room.wallThickness;
+  const innerW = room.width - room.wallThickness * 2;
+  const innerH = room.height - room.wallThickness * 2;
+
+  const baseScale = Math.max(24, Math.min(40, Math.min(innerW, innerH) * 0.085));
+  player.width = baseScale * 0.82;
+  player.height = baseScale * 1.1;
+
+  const halfW = player.width * 0.65;
+  const halfH = player.height * 0.65;
+  const margin = 6;
+
+  const targetX = innerX + innerW * player.relX;
+  const targetY = innerY + innerH * player.relY;
+
+  // Keep the player safely inside the Training Room boundaries
+  player.x = Math.max(innerX + halfW + margin, Math.min(innerX + innerW - halfW - margin, targetX));
+  player.y = Math.max(innerY + halfH + margin, Math.min(innerY + innerH - halfH - margin, targetY));
+}
+
+/**
+ * Draw a rounded rectangle path compatible with all browsers.
+ */
+function traceRoundedRect(rx, ry, rw, rh, radius) {
+  const r = Math.min(radius, rw / 2, rh / 2);
+  ctx.beginPath();
+  ctx.moveTo(rx + r, ry);
+  ctx.lineTo(rx + rw - r, ry);
+  ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + r);
+  ctx.lineTo(rx + rw, ry + rh - r);
+  ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - r, ry + rh);
+  ctx.lineTo(rx + r, ry + rh);
+  ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - r);
+  ctx.lineTo(rx, ry + r);
+  ctx.quadraticCurveTo(rx, ry, rx + r, ry);
+  ctx.closePath();
+}
+
+/**
+ * Draw the 2D futuristic hacker / security-agent character on the canvas.
+ */
+function drawPlayer(room) {
+  updatePlayerInRoom(room);
+
+  const { x, y, width, height } = player;
+  const headRadius = width * 0.34;
+  const bodyWidth = width;
+  const bodyHeight = height * 0.56;
+  const bodyX = x - bodyWidth / 2;
+  const bodyY = y - height * 0.1;
+  const headCenterX = x;
+  const headCenterY = bodyY - headRadius * 0.65;
+
+  ctx.save();
+
+  // 1. Subtle neon blue tactical ground ring under the agent
+  ctx.strokeStyle = "rgba(0, 240, 255, 0.38)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(x, bodyY + bodyHeight * 0.88, width * 0.62, width * 0.24, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 2. Dark stealth outfit body / tactical jacket with neon blue glow
+  ctx.shadowColor = "rgba(0, 240, 255, 0.5)";
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = "#111a2b";
+  traceRoundedRect(bodyX, bodyY, bodyWidth, bodyHeight, 6);
+  ctx.fill();
+
+  ctx.strokeStyle = "#00f0ff";
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // 3. Neon blue chest seam & hacking wrist node details
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "rgba(0, 240, 255, 0.75)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x, bodyY + 3);
+  ctx.lineTo(x, bodyY + bodyHeight - 4);
+  ctx.stroke();
+
+  // Glowing cyber wrist / chest indicator
+  ctx.fillStyle = "#00f0ff";
+  ctx.beginPath();
+  ctx.arc(bodyX + bodyWidth * 0.76, bodyY + bodyHeight * 0.45, Math.max(2, width * 0.08), 0, Math.PI * 2);
+  ctx.fill();
+
+  // 4. Clearly visible hooded head
+  ctx.shadowColor = "rgba(0, 240, 255, 0.55)";
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = "#162236";
+  ctx.beginPath();
+  ctx.arc(headCenterX, headCenterY, headRadius, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = "#00f0ff";
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // 5. Futuristic neon blue cyber visor facing right into the room
+  ctx.shadowBlur = 6;
+  ctx.fillStyle = "#00f0ff";
+  const visorW = headRadius * 1.15;
+  const visorH = Math.max(4, headRadius * 0.46);
+  traceRoundedRect(headCenterX - visorW * 0.2, headCenterY - visorH / 2, visorW, visorH, 2);
+  ctx.fill();
+
+  // Bright visor core highlight
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#c8fbff";
+  ctx.fillRect(headCenterX, headCenterY - visorH * 0.18, visorW * 0.55, visorH * 0.36);
+
+  ctx.restore();
+}
+
+/**
  * Resize the canvas internal drawing buffer to match its
  * container size and device pixel ratio for sharp graphics.
  */
@@ -233,6 +364,7 @@ function renderCanvas(width, height) {
   const room = getRoomBounds(width, height);
   drawFloorGrid(room);
   drawRoomWalls(room);
+  drawPlayer(room);
 }
 
 /**
