@@ -1,9 +1,10 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 9 Script
+   G0331 Camera Hacker - Phase 10 Script
    Manages navigation, HUD controls, the 2D
    security room canvas, player movement,
-   camera detection, camera hacking, and
-   camera hacking sequence validation.
+   camera detection, sequence hacking,
+   Level 1 completion, score, timer, and
+   persistent Level 2 unlocking.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -16,6 +17,8 @@ const screens = {
   "level-select-screen": document.getElementById("level-select-screen"),
   "how-to-play-screen": document.getElementById("how-to-play-screen"),
   "game-screen": document.getElementById("game-screen"),
+  "victory-screen": document.getElementById("victory-screen"),
+  "level2-screen": document.getElementById("level2-screen"),
   "exit-screen": document.getElementById("exit-screen"),
 };
 
@@ -24,10 +27,12 @@ const howToPlayBtn = document.getElementById("how-to-play-btn");
 const exitBtn = document.getElementById("exit-btn");
 const confirmExitBtn = document.getElementById("confirm-exit-btn");
 const backToMenuBtn = document.getElementById("back-to-menu-btn");
+const hudTimer = document.getElementById("hud-timer");
 const hudStatus = document.getElementById("hud-status");
 const hudActiveCameras = document.getElementById("hud-active-cameras");
 const hudHackedCameras = document.getElementById("hud-hacked-cameras");
 const hudSequence = document.getElementById("hud-sequence");
+const hudObjectives = document.getElementById("hud-objectives");
 const alertBanner = document.getElementById("alert-banner");
 const sequenceErrorBanner = document.getElementById("sequence-error-banner");
 const hackSuccessBanner = document.getElementById("hack-success-banner");
@@ -38,6 +43,14 @@ const hackProgressPanel = document.getElementById("hack-progress-panel");
 const hackTargetLabel = document.getElementById("hack-target-label");
 const hackPercentLabel = document.getElementById("hack-percent-label");
 const hackProgressFill = document.getElementById("hack-progress-fill");
+const victoryTime = document.getElementById("victory-time");
+const victoryScore = document.getElementById("victory-score");
+const victoryCameras = document.getElementById("victory-cameras");
+const replayLevelBtn = document.getElementById("replay-level-btn");
+const nextLevelBtn = document.getElementById("next-level-btn");
+const victoryMenuBtn = document.getElementById("victory-menu-btn");
+const level2SelectBtn = document.getElementById("level2-select-btn");
+const level2MenuBtn = document.getElementById("level2-menu-btn");
 const exitTitle = document.getElementById("exit-title");
 const exitMessage = document.getElementById("exit-message");
 const backButtons = document.querySelectorAll('[data-action="back"]');
@@ -89,6 +102,16 @@ const sequenceState = {
   currentIndex: 0,
   isCompleted: false,
   errorTimer: 0,
+};
+
+// Mission timer, score, and persistent unlock state (Phase 10)
+const PROGRESS_STORAGE_KEY = "g0331_camera_hacker_progress";
+
+const missionStats = {
+  elapsedSeconds: 0,
+  mistakes: 0,
+  score: 0,
+  level2Unlocked: false,
 };
 
 // Security cameras placed inside the Training Room
@@ -624,10 +647,14 @@ function updateCameraCountsHUD() {
 }
 
 /**
- * Update HUD sequence progress counter and mission clue step highlights.
+ * Update HUD sequence progress counter, objectives, and mission clue highlights.
  */
 function updateSequenceHUD() {
-  hudSequence.textContent = `${sequenceState.currentIndex} / ${CORRECT_CAMERA_SEQUENCE.length}`;
+  const total = CORRECT_CAMERA_SEQUENCE.length;
+  hudSequence.textContent = `${sequenceState.currentIndex} / ${total}`;
+  hudObjectives.textContent = sequenceState.isCompleted
+    ? `${total} / ${total} Done`
+    : `${sequenceState.currentIndex} / ${total} Cams`;
 
   clueSteps.forEach((stepEl, index) => {
     stepEl.classList.remove("completed", "active");
@@ -637,6 +664,115 @@ function updateSequenceHUD() {
       stepEl.classList.add("active");
     }
   });
+}
+
+/**
+ * Format elapsed seconds as MM:SS and update the HUD timer display.
+ */
+function formatTime(totalSeconds) {
+  const wholeSeconds = Math.max(0, Math.floor(totalSeconds));
+  const minutes = Math.floor(wholeSeconds / 60);
+  const seconds = wholeSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function updateTimerHUD() {
+  hudTimer.textContent = formatTime(missionStats.elapsedSeconds);
+}
+
+/**
+ * Calculate the player's Level 1 completion score from speed and accuracy.
+ */
+function calculateMissionScore() {
+  const baseScore = 1000;
+  const timeBonus = Math.max(0, 500 - Math.floor(missionStats.elapsedSeconds) * 5);
+  const mistakePenalty = missionStats.mistakes * 100;
+  return Math.max(300, baseScore + timeBonus - mistakePenalty);
+}
+
+/**
+ * Apply unlocked state to Level 2 card in Level Selection while keeping Levels 3-5 locked.
+ */
+function updateLevelSelectionUI() {
+  const level2Card = document.querySelector('.level-card[data-level="2"]');
+  if (!level2Card) {
+    return;
+  }
+
+  const statusEl = level2Card.querySelector(".level-status");
+
+  if (missionStats.level2Unlocked) {
+    level2Card.classList.remove("locked");
+    level2Card.classList.add("unlocked");
+    level2Card.disabled = false;
+    level2Card.setAttribute("aria-disabled", "false");
+    if (statusEl) {
+      statusEl.className = "level-status unlocked-badge";
+      statusEl.textContent = "Unlocked";
+    }
+  } else {
+    level2Card.classList.remove("unlocked");
+    level2Card.classList.add("locked");
+    level2Card.disabled = true;
+    level2Card.setAttribute("aria-disabled", "true");
+  }
+}
+
+/**
+ * Load saved level unlock progress from localStorage.
+ */
+function loadProgress() {
+  try {
+    const raw = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      missionStats.level2Unlocked = Boolean(parsed && parsed.level2Unlocked);
+    }
+  } catch (error) {
+    missionStats.level2Unlocked = false;
+  }
+
+  updateLevelSelectionUI();
+}
+
+/**
+ * Unlock Level 2 and persist progress in localStorage.
+ */
+function unlockLevelTwo() {
+  missionStats.level2Unlocked = true;
+  try {
+    window.localStorage.setItem(
+      PROGRESS_STORAGE_KEY,
+      JSON.stringify({ level2Unlocked: true })
+    );
+  } catch (error) {
+    // Ignore storage errors if blocked by browser privacy settings
+  }
+
+  updateLevelSelectionUI();
+}
+
+/**
+ * Complete Level 1 once all 3 cameras are hacked in the correct order.
+ */
+function completeLevelOne() {
+  const allCamerasHacked = securityCameras.every((cam) => cam.isHacked);
+  if (!sequenceState.isCompleted || !allCamerasHacked) {
+    return;
+  }
+
+  missionStats.score = calculateMissionScore();
+  updateTimerHUD();
+  updateCameraCountsHUD();
+  updateSequenceHUD();
+  updateAlertUI(false);
+
+  victoryTime.textContent = formatTime(missionStats.elapsedSeconds);
+  victoryScore.textContent = String(missionStats.score);
+  victoryCameras.textContent = `${securityCameras.length} / ${securityCameras.length}`;
+
+  unlockLevelTwo();
+  navigateTo("victory-screen");
 }
 
 /**
@@ -735,11 +871,18 @@ function completeHacking() {
     target.isDetecting = false;
     sequenceState.currentIndex += 1;
 
-    if (sequenceState.currentIndex >= CORRECT_CAMERA_SEQUENCE.length) {
+    if (sequenceState.currentIndex >= CORRECT_CAMERA_SEQUENCE.length && securityCameras.every((cam) => cam.isHacked)) {
       sequenceState.isCompleted = true;
       hackingState.successTimer = 0;
       hackSuccessText.textContent = "SEQUENCE COMPLETED!";
       hackSuccessBanner.classList.remove("hidden");
+
+      updateCameraCountsHUD();
+      updateSequenceHUD();
+      updateCameraDetection();
+      updateNearbyHackPrompt();
+      completeLevelOne();
+      return;
     } else {
       hackingState.successTimer = HACK_SUCCESS_DISPLAY_SECONDS;
       hackSuccessText.textContent = "CAMERA HACKED SUCCESSFULLY";
@@ -747,6 +890,7 @@ function completeHacking() {
     }
   } else {
     // Wrong camera hacked: do not count it and reset sequence for retry
+    missionStats.mistakes += 1;
     sequenceState.currentIndex = 0;
     sequenceState.isCompleted = false;
     securityCameras.forEach((cam) => {
@@ -806,7 +950,7 @@ function updateHacking(deltaTime) {
  */
 function updateAlertUI(detected) {
   if (sequenceState.isCompleted) {
-    hudStatus.textContent = "ALL CAMERAS HACKED";
+    hudStatus.textContent = "COMPLETED";
     hudStatus.classList.remove("status-detected", "status-standby");
     hudStatus.classList.add("status-safe");
     alertBanner.classList.add("hidden");
@@ -1127,6 +1271,10 @@ function gameLoop(timestamp) {
   const rect = target.getBoundingClientRect();
 
   if (rect.width > 0 && rect.height > 0) {
+    if (!sequenceState.isCompleted) {
+      missionStats.elapsedSeconds += deltaTime;
+      updateTimerHUD();
+    }
     updatePlayer(deltaTime, rect.width, rect.height);
     updateHacking(deltaTime);
     renderCanvas(rect.width, rect.height);
@@ -1185,6 +1333,9 @@ function resetLevelState() {
   sequenceState.currentIndex = 0;
   sequenceState.isCompleted = false;
   sequenceState.errorTimer = 0;
+  missionStats.elapsedSeconds = 0;
+  missionStats.mistakes = 0;
+  missionStats.score = 0;
   hackPrompt.classList.add("hidden");
   hackSuccessBanner.classList.add("hidden");
   hackSuccessText.textContent = "CAMERA HACKED SUCCESSFULLY";
@@ -1193,6 +1344,7 @@ function resetLevelState() {
     cam.isDetecting = false;
     cam.isHacked = false;
   });
+  updateTimerHUD();
   updateCameraCountsHUD();
   updateSequenceHUD();
   updateAlertUI(false);
@@ -1270,7 +1422,19 @@ function handleLevelSelect(event) {
   if (card.dataset.level === "1") {
     resetLevelState();
     navigateTo("game-screen");
+  } else if (card.dataset.level === "2" && missionStats.level2Unlocked) {
+    navigateTo("level2-screen");
   }
+}
+
+/**
+ * Replay Level 1 cleanly from the Victory screen.
+ */
+function handleReplayLevelOne() {
+  resetLevelState();
+  navigationHistory.length = 0;
+  navigationHistory.push("title-screen", "level-select-screen", "game-screen");
+  showScreen("game-screen");
 }
 
 /**
@@ -1366,6 +1530,15 @@ howToPlayBtn.addEventListener("click", () => navigateTo("how-to-play-screen"));
 exitBtn.addEventListener("click", () => navigateTo("exit-screen"));
 confirmExitBtn.addEventListener("click", handleConfirmExit);
 backToMenuBtn.addEventListener("click", navigateToMainMenu);
+replayLevelBtn.addEventListener("click", handleReplayLevelOne);
+nextLevelBtn.addEventListener("click", () => navigateTo("level2-screen"));
+victoryMenuBtn.addEventListener("click", navigateToMainMenu);
+level2SelectBtn.addEventListener("click", () => {
+  navigationHistory.length = 0;
+  navigationHistory.push("title-screen", "level-select-screen");
+  showScreen("level-select-screen");
+});
+level2MenuBtn.addEventListener("click", navigateToMainMenu);
 
 backButtons.forEach((button) => {
   button.addEventListener("click", navigateBack);
@@ -1391,5 +1564,6 @@ if (typeof ResizeObserver !== "undefined" && canvasFrame) {
   frameObserver.observe(canvasFrame);
 }
 
-// 3. Initialize the view on the Main Menu when the page loads
+// 3. Load saved progress and show the Main Menu when the page loads
+loadProgress();
 showScreen("title-screen");
