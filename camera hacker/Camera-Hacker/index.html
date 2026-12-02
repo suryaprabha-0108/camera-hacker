@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,6 +8,7 @@
   <!-- Connect the stylesheet -->
   <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
   <!-- Main wrapper keeps the game centered and responsive -->
   <main id="game-container">
@@ -46,7 +48,8 @@
             </span>
             <span class="level-status locked-badge">
               <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 1 1 4 0v3h-4V7Z" />
+                <path
+                  d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 1 1 4 0v3h-4V7Z" />
               </svg>
               Locked
             </span>
@@ -59,7 +62,8 @@
             </span>
             <span class="level-status locked-badge">
               <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 1 1 4 0v3h-4V7Z" />
+                <path
+                  d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 1 1 4 0v3h-4V7Z" />
               </svg>
               Locked
             </span>
@@ -72,7 +76,8 @@
             </span>
             <span class="level-status locked-badge">
               <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 1 1 4 0v3h-4V7Z" />
+                <path
+                  d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 1 1 4 0v3h-4V7Z" />
               </svg>
               Locked
             </span>
@@ -85,7 +90,8 @@
             </span>
             <span class="level-status locked-badge">
               <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 1 1 4 0v3h-4V7Z" />
+                <path
+                  d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-3a2 2 0 1 1 4 0v3h-4V7Z" />
               </svg>
               Locked
             </span>
@@ -128,6 +134,14 @@
             <span id="hud-timer" class="hud-value">00:00</span>
           </div>
           <div class="hud-stat">
+            <span class="hud-label">Active Cams</span>
+            <span id="hud-active-cameras" class="hud-value status-active-cam">3</span>
+          </div>
+          <div class="hud-stat">
+            <span class="hud-label">Hacked</span>
+            <span id="hud-hacked-cameras" class="hud-value status-safe">0</span>
+          </div>
+          <div class="hud-stat">
             <span class="hud-label">Mission Status</span>
             <span id="hud-status" class="hud-value status-safe">SAFE</span>
           </div>
@@ -144,9 +158,30 @@
             <span class="alert-dot" aria-hidden="true"></span>
             <span>WARNING! CAMERA DETECTED YOU!</span>
           </div>
-          <canvas id="game-canvas" aria-label="Camera Hacker Security Room Canvas">
-            Your browser does not support HTML5 Canvas.
-          </canvas>
+
+          <div id="hack-success-banner" class="hack-success-banner hidden" role="status" aria-live="polite">
+            <span class="success-dot" aria-hidden="true"></span>
+            <span>CAMERA HACKED SUCCESSFULLY</span>
+          </div>
+
+          <div id="hack-prompt" class="hack-prompt hidden" aria-live="polite">
+            PRESS <kbd>E</kbd> TO HACK
+          </div>
+
+          <div id="hack-progress-panel" class="hack-progress-panel hidden" aria-live="polite">
+            <div class="hack-progress-header">
+              <span id="hack-target-label">HACKING CAMERA...</span>
+              <span id="hack-percent-label">0%</span>
+            </div>
+            <div class="hack-progress-track">
+              <div id="hack-progress-fill" class="hack-progress-fill"></div>
+            </div>
+            <p class="hack-cancel-hint">Press ESC to cancel</p>
+          </div>
+
+            <canvas id="game-canvas" tabindex="0" aria-label="Camera Hacker Security Room Canvas">
+              Your browser does not support HTML5 Canvas.
+            </canvas>
         </div>
       </div>
     </section>
@@ -157,7 +192,8 @@
         <p class="system-tag">SYSTEM // DISCONNECT</p>
         <h2 id="exit-title" class="screen-heading">Exit Game?</h2>
         <p id="exit-message" class="panel-message">
-          Are you sure you want to exit Camera Hacker? Browsers cannot close tabs automatically, so you can confirm below or return to the menu.
+          Are you sure you want to exit Camera Hacker? Browsers cannot close tabs automatically, so you can confirm
+          below or return to the menu.
         </p>
         <div class="menu-buttons">
           <button id="confirm-exit-btn" class="btn btn-danger" type="button">Confirm Exit</button>
@@ -170,4 +206,5 @@
   <!-- Connect the JavaScript file after the HTML elements exist -->
   <script src="script.js"></script>
 </body>
+
 </html>

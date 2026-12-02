@@ -431,6 +431,10 @@ body {
   text-shadow: 0 0 10px rgba(255, 77, 109, 0.7);
 }
 
+.hud-value.status-active-cam {
+  color: var(--accent-red);
+}
+
 .hud-back-btn {
   padding: 0.55rem 1.15rem;
   font-size: 0.8rem;
@@ -467,6 +471,10 @@ body {
   box-shadow: 0 0 32px rgba(255, 77, 109, 0.35);
 }
 
+.canvas-frame.detected .hack-success-banner {
+  top: 3.35rem;
+}
+
 .alert-banner {
   position: absolute;
   top: 0.75rem;
@@ -499,12 +507,128 @@ body {
   flex-shrink: 0;
 }
 
+/* Phase 8: Camera hacking UI overlays */
+.hack-success-banner {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  max-width: calc(100% - 1.5rem);
+  padding: 0.5rem 1rem;
+  font-size: clamp(0.75rem, 2vw, 0.9rem);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #e4fff3;
+  background: rgba(6, 46, 32, 0.92);
+  border: 1px solid var(--accent-green);
+  border-radius: 8px;
+  box-shadow: 0 0 22px rgba(0, 255, 157, 0.4);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.success-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: var(--accent-green);
+  box-shadow: 0 0 10px var(--accent-green);
+  flex-shrink: 0;
+}
+
+.hack-prompt {
+  position: absolute;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 0.5rem 1rem;
+  font-size: clamp(0.8rem, 2vw, 0.92rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-main);
+  background: rgba(8, 18, 32, 0.92);
+  border: 1px solid var(--accent-cyan);
+  border-radius: 8px;
+  box-shadow: 0 0 18px rgba(0, 240, 255, 0.35);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.hack-prompt kbd {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  margin: 0 0.2rem;
+  font-family: inherit;
+  font-size: 0.85em;
+  font-weight: 800;
+  color: var(--bg-dark);
+  background: var(--accent-cyan);
+  border-radius: 4px;
+}
+
+.hack-progress-panel {
+  position: absolute;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  width: min(320px, calc(100% - 2rem));
+  padding: 0.75rem 1rem;
+  background: rgba(8, 16, 30, 0.95);
+  border: 1px solid var(--accent-cyan);
+  border-radius: 10px;
+  box-shadow: 0 0 26px rgba(0, 240, 255, 0.32);
+  pointer-events: none;
+}
+
+.hack-progress-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: var(--accent-cyan);
+}
+
+.hack-progress-track {
+  width: 100%;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(0, 240, 255, 0.28);
+}
+
+.hack-progress-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-green));
+  box-shadow: 0 0 12px rgba(0, 255, 157, 0.6);
+  transition: width 0.06s linear;
+}
+
+.hack-cancel-hint {
+  margin-top: 0.4rem;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  text-align: center;
+  letter-spacing: 0.06em;
+}
+
 .canvas-frame #game-canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   display: block;
+  outline: none;
 }
 
 /* Small-screen adjustments */
@@ -531,7 +655,8 @@ body {
     padding: 0.5rem 0.9rem;
   }
 
-  .alert-banner {
+  .alert-banner,
+  .hack-success-banner {
     white-space: normal;
     text-align: center;
     padding: 0.4rem 0.75rem;

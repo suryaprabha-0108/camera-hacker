@@ -1,9 +1,9 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 7 Script
+   G0331 Camera Hacker - Phase 8 Script
    Manages navigation, HUD controls, the 2D
    security room canvas, player movement,
-   security cameras, and vision cone detection.
-   Hacking mechanics come in later phases.
+   camera detection, and camera hacking.
+   Sequence puzzles come in later phases.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -25,7 +25,15 @@ const exitBtn = document.getElementById("exit-btn");
 const confirmExitBtn = document.getElementById("confirm-exit-btn");
 const backToMenuBtn = document.getElementById("back-to-menu-btn");
 const hudStatus = document.getElementById("hud-status");
+const hudActiveCameras = document.getElementById("hud-active-cameras");
+const hudHackedCameras = document.getElementById("hud-hacked-cameras");
 const alertBanner = document.getElementById("alert-banner");
+const hackSuccessBanner = document.getElementById("hack-success-banner");
+const hackPrompt = document.getElementById("hack-prompt");
+const hackProgressPanel = document.getElementById("hack-progress-panel");
+const hackTargetLabel = document.getElementById("hack-target-label");
+const hackPercentLabel = document.getElementById("hack-percent-label");
+const hackProgressFill = document.getElementById("hack-progress-fill");
 const exitTitle = document.getElementById("exit-title");
 const exitMessage = document.getElementById("exit-message");
 const backButtons = document.querySelectorAll('[data-action="back"]');
@@ -55,7 +63,23 @@ let lastFrameTime = 0;
 let isGameScreenActive = false;
 let isPlayerDetected = false;
 
-// Security cameras placed inside the Training Room (hacking comes in later phases)
+// Hacking settings and state (Phase 8)
+const HACK_DURATION_SECONDS = 3;
+const HACK_MIN_INTERACTION_RADIUS = 85;
+const HACK_MAX_INTERACTION_RADIUS = 125;
+const HACK_SUCCESS_DISPLAY_SECONDS = 2.5;
+
+const hackingState = {
+  isHacking: false,
+  targetCamera: null,
+  progress: 0, // 0 to 1
+  nearbyCamera: null,
+  interactionRadius: 95,
+  successTimer: 0,
+  effectPhase: 0,
+};
+
+// Security cameras placed inside the Training Room
 const securityCameras = [
   {
     id: "CAM-01",
@@ -68,6 +92,7 @@ const securityCameras = [
     y: 0,
     range: 140,
     isDetecting: false,
+    isHacked: false,
   },
   {
     id: "CAM-02",
@@ -80,6 +105,7 @@ const securityCameras = [
     y: 0,
     range: 150,
     isDetecting: false,
+    isHacked: false,
   },
   {
     id: "CAM-03",
@@ -92,6 +118,7 @@ const securityCameras = [
     y: 0,
     range: 150,
     isDetecting: false,
+    isHacked: false,
   },
 ];
 
@@ -315,23 +342,23 @@ function rectsOverlap(a, b) {
  * while preventing movement through outer or interior room walls.
  */
 function updatePlayer(deltaTime, width, height) {
-  if (deltaTime <= 0 || width <= 0 || height <= 0) {
+  if (deltaTime <= 0 || width <= 0 || height <= 0 || hackingState.isHacking) {
     return;
   }
 
   let moveX = 0;
   let moveY = 0;
 
-  if (keysPressed.has("w") || keysPressed.has("arrowup")) {
+  if (keysPressed.has("w") || keysPressed.has("keyw") || keysPressed.has("arrowup")) {
     moveY -= 1;
   }
-  if (keysPressed.has("s") || keysPressed.has("arrowdown")) {
+  if (keysPressed.has("s") || keysPressed.has("keys") || keysPressed.has("arrowdown")) {
     moveY += 1;
   }
-  if (keysPressed.has("a") || keysPressed.has("arrowleft")) {
+  if (keysPressed.has("a") || keysPressed.has("keya") || keysPressed.has("arrowleft")) {
     moveX -= 1;
   }
-  if (keysPressed.has("d") || keysPressed.has("arrowright")) {
+  if (keysPressed.has("d") || keysPressed.has("keyd") || keysPressed.has("arrowright")) {
     moveX += 1;
   }
 
@@ -520,6 +547,10 @@ function syncCamerasToRoom(room) {
   const innerH = room.height - room.wallThickness * 2;
   const camMargin = 16;
   const roomScale = Math.min(innerW, innerH);
+  hackingState.interactionRadius = Math.max(
+    HACK_MIN_INTERACTION_RADIUS,
+    Math.min(HACK_MAX_INTERACTION_RADIUS, roomScale * 0.22)
+  );
 
   securityCameras.forEach((cam) => {
     const targetX = innerX + innerW * cam.relX;
@@ -546,8 +577,13 @@ function normalizeAngle(angle) {
 
 /**
  * Check whether the player is within a camera's range and vision cone angle.
+ * Disabled (hacked) cameras never detect the player.
  */
 function isPlayerInCameraCone(cam, px, py) {
+  if (cam.isHacked) {
+    return false;
+  }
+
   const dx = px - cam.x;
   const dy = py - cam.y;
   const distanceSq = dx * dx + dy * dy;
@@ -562,6 +598,136 @@ function isPlayerInCameraCone(cam, px, py) {
   const angleDiff = Math.abs(normalizeAngle(angleToPlayer - cam.angle));
 
   return angleDiff <= cam.fov / 2;
+}
+
+/**
+ * Update HUD counters for active and hacked security cameras.
+ */
+function updateCameraCountsHUD() {
+  const hackedCount = securityCameras.filter((cam) => cam.isHacked).length;
+  const activeCount = securityCameras.length - hackedCount;
+
+  hudActiveCameras.textContent = String(activeCount);
+  hudHackedCameras.textContent = String(hackedCount);
+}
+
+/**
+ * Find the closest unhacked camera within interaction range of the player.
+ */
+function getNearbyHackableCamera() {
+  let closestCam = null;
+  let closestDist = hackingState.interactionRadius;
+
+  securityCameras.forEach((cam) => {
+    if (cam.isHacked) {
+      return;
+    }
+
+    const dist = Math.hypot(player.x - cam.x, player.y - cam.y);
+    if (dist <= closestDist) {
+      closestDist = dist;
+      closestCam = cam;
+    }
+  });
+
+  return closestCam;
+}
+
+/**
+ * Sync the "PRESS E TO HACK" prompt with the nearest active camera.
+ */
+function updateNearbyHackPrompt() {
+  if (hackingState.isHacking) {
+    hackPrompt.classList.add("hidden");
+    return;
+  }
+
+  hackingState.nearbyCamera = getNearbyHackableCamera();
+  if (hackingState.nearbyCamera) {
+    hackPrompt.classList.remove("hidden");
+  } else {
+    hackPrompt.classList.add("hidden");
+  }
+}
+
+/**
+ * Begin hacking the specified camera for ~3 seconds.
+ */
+function startHacking(cam) {
+  if (!cam || cam.isHacked || hackingState.isHacking) {
+    return;
+  }
+
+  hackingState.isHacking = true;
+  hackingState.targetCamera = cam;
+  hackingState.progress = 0;
+  keysPressed.clear();
+
+  hackPrompt.classList.add("hidden");
+  hackTargetLabel.textContent = `HACKING ${cam.id}...`;
+  hackPercentLabel.textContent = "0%";
+  hackProgressFill.style.width = "0%";
+  hackProgressPanel.classList.remove("hidden");
+}
+
+/**
+ * Cancel any active hacking attempt and hide the progress bar.
+ */
+function cancelHacking() {
+  hackingState.isHacking = false;
+  hackingState.targetCamera = null;
+  hackingState.progress = 0;
+
+  hackProgressPanel.classList.add("hidden");
+  hackProgressFill.style.width = "0%";
+  hackPercentLabel.textContent = "0%";
+}
+
+/**
+ * Disable the hacked camera, update HUD counts, and show success message.
+ */
+function completeHacking() {
+  const target = hackingState.targetCamera;
+  if (target) {
+    target.isHacked = true;
+    target.isDetecting = false;
+  }
+
+  cancelHacking();
+  hackingState.nearbyCamera = getNearbyHackableCamera();
+  hackingState.successTimer = HACK_SUCCESS_DISPLAY_SECONDS;
+  hackSuccessBanner.classList.remove("hidden");
+
+  updateCameraCountsHUD();
+  updateCameraDetection();
+}
+
+/**
+ * Update hacking progress, nearby prompt visibility, and success toast timer.
+ */
+function updateHacking(deltaTime) {
+  if (hackingState.successTimer > 0) {
+    hackingState.successTimer = Math.max(0, hackingState.successTimer - deltaTime);
+    if (hackingState.successTimer === 0) {
+      hackSuccessBanner.classList.add("hidden");
+    }
+  }
+
+  if (hackingState.isHacking) {
+    hackingState.effectPhase += deltaTime * 8;
+    hackingState.progress = Math.min(1, hackingState.progress + deltaTime / HACK_DURATION_SECONDS);
+
+    const percent = Math.round(hackingState.progress * 100);
+    hackPercentLabel.textContent = `${percent}%`;
+    hackProgressFill.style.width = `${(hackingState.progress * 100).toFixed(1)}%`;
+
+    if (hackingState.progress >= 1) {
+      completeHacking();
+    }
+    return;
+  }
+
+  updateNearbyHackPrompt();
 }
 
 /**
@@ -616,6 +782,10 @@ function drawCameraVisionCones(room) {
   ctx.clip();
 
   securityCameras.forEach((cam) => {
+    if (cam.isHacked) {
+      return;
+    }
+
     const startAngle = cam.angle - cam.fov / 2;
     const endAngle = cam.angle + cam.fov / 2;
 
@@ -690,22 +860,90 @@ function drawCameraUnit(cam) {
   ctx.lineWidth = 1;
   ctx.strokeRect(10, -4.5, 5, 9);
 
-  // Glowing red camera lens
-  ctx.shadowColor = "rgba(255, 46, 76, 0.9)";
-  ctx.shadowBlur = 8;
-  ctx.fillStyle = "#ff2e4c";
-  ctx.beginPath();
-  ctx.arc(15, 0, 3, 0, Math.PI * 2);
-  ctx.fill();
+  // Camera lens: green/offline when hacked, glowing red when active
+  if (cam.isHacked) {
+    ctx.shadowColor = "rgba(0, 255, 157, 0.55)";
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = "#0e3b2c";
+    ctx.beginPath();
+    ctx.arc(15, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#00ff9d";
+    ctx.lineWidth = 1;
+    ctx.stroke();
 
-  // Small red indicator light on top of the camera body
-  ctx.shadowBlur = 5;
-  ctx.fillStyle = "#ff5c77";
-  ctx.beginPath();
-  ctx.arc(-2, -3.5, 1.8, 0, Math.PI * 2);
-  ctx.fill();
+    // Small green indicator light on top of the camera body
+    ctx.shadowBlur = 7;
+    ctx.fillStyle = "#00ff9d";
+    ctx.beginPath();
+    ctx.arc(-2, -3.5, 2, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Glowing red camera lens
+    ctx.shadowColor = "rgba(255, 46, 76, 0.9)";
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = "#ff2e4c";
+    ctx.beginPath();
+    ctx.arc(15, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Small red indicator light on top of the camera body
+    ctx.shadowBlur = 5;
+    ctx.fillStyle = "#ff5c77";
+    ctx.beginPath();
+    ctx.arc(-2, -3.5, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.restore();
+}
+
+/**
+ * Draw hacking link beam and target rings on the canvas.
+ */
+function drawHackingEffects() {
+  if (hackingState.isHacking && hackingState.targetCamera) {
+    const cam = hackingState.targetCamera;
+
+    ctx.save();
+    // Animated data-link beam between agent and target camera
+    ctx.strokeStyle = "#00f0ff";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 6]);
+    ctx.lineDashOffset = -hackingState.effectPhase * 10;
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y);
+    ctx.lineTo(cam.x, cam.y);
+    ctx.stroke();
+
+    // Circular progress arc around the camera being hacked
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "#00ff9d";
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = "rgba(0, 255, 157, 0.7)";
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(
+      cam.x,
+      cam.y,
+      20,
+      -Math.PI / 2,
+      -Math.PI / 2 + Math.PI * 2 * hackingState.progress
+    );
+    ctx.stroke();
+    ctx.restore();
+  } else if (hackingState.nearbyCamera) {
+    const cam = hackingState.nearbyCamera;
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(0, 240, 255, 0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(cam.x, cam.y, 19, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 /**
@@ -755,6 +993,7 @@ function renderCanvas(width, height) {
   const room = getRoomBounds(width, height);
   syncCamerasToRoom(room);
   syncPlayerToRoom(room);
+  updateNearbyHackPrompt();
   updateCameraDetection();
 
   drawFloorGrid(room);
@@ -762,6 +1001,7 @@ function renderCanvas(width, height) {
   drawRoomWalls(room);
   drawPlayer(room);
   drawSecurityCameras();
+  drawHackingEffects();
 }
 
 /**
@@ -791,6 +1031,7 @@ function gameLoop(timestamp) {
 
   if (rect.width > 0 && rect.height > 0) {
     updatePlayer(deltaTime, rect.width, rect.height);
+    updateHacking(deltaTime);
     renderCanvas(rect.width, rect.height);
   }
 
@@ -814,6 +1055,11 @@ function startGameLoop() {
 function stopGameLoop() {
   isGameScreenActive = false;
   keysPressed.clear();
+  cancelHacking();
+  hackingState.nearbyCamera = null;
+  hackingState.successTimer = 0;
+  hackPrompt.classList.add("hidden");
+  hackSuccessBanner.classList.add("hidden");
   isPlayerDetected = false;
   securityCameras.forEach((cam) => {
     cam.isDetecting = false;
@@ -827,16 +1073,23 @@ function stopGameLoop() {
 }
 
 /**
- * Reset the player to the Training Room entrance.
+ * Reset the player, cameras, and hacking state for a fresh Level 1 start.
  */
-function resetPlayerPosition() {
+function resetLevelState() {
   player.relX = 0.11;
   player.relY = 0.5;
   player.facing = 1;
   isPlayerDetected = false;
+  cancelHacking();
+  hackingState.nearbyCamera = null;
+  hackingState.successTimer = 0;
+  hackPrompt.classList.add("hidden");
+  hackSuccessBanner.classList.add("hidden");
   securityCameras.forEach((cam) => {
     cam.isDetecting = false;
+    cam.isHacked = false;
   });
+  updateCameraCountsHUD();
   updateAlertUI(false);
 }
 
@@ -861,6 +1114,7 @@ function showScreen(screenId) {
     resizeCanvas();
     window.requestAnimationFrame(resizeCanvas);
     startGameLoop();
+    canvas.focus({ preventScroll: true });
   } else {
     stopGameLoop();
   }
@@ -909,7 +1163,7 @@ function handleLevelSelect(event) {
   }
 
   if (card.dataset.level === "1") {
-    resetPlayerPosition();
+    resetLevelState();
     navigateTo("game-screen");
   }
 }
@@ -925,19 +1179,60 @@ function handleConfirmExit() {
 }
 
 /**
- * Track pressed movement keys and support pressing Escape to go back.
+ * Track keyboard controls for movement, E-key camera hacking, and ESC cancel/back.
  */
 function handleKeyDown(event) {
-  const key = event.key.toLowerCase();
+  const key = (event.key || "").toLowerCase();
+  const code = (event.code || "").toLowerCase();
 
-  if (key === "escape") {
-    navigateBack();
+  if (key === "escape" || code === "escape") {
+    if (isGameScreenActive && hackingState.isHacking) {
+      event.preventDefault();
+      cancelHacking();
+      return;
+    }
+    if (!event.repeat) {
+      navigateBack();
+    }
     return;
   }
 
-  if (isGameScreenActive && ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
+  if (isGameScreenActive && (key === "e" || code === "keye")) {
     event.preventDefault();
-    keysPressed.add(key);
+    if (event.repeat || hackingState.isHacking) {
+      return;
+    }
+
+    const nearbyCam = getNearbyHackableCamera();
+    if (nearbyCam) {
+      startHacking(nearbyCam);
+    }
+    return;
+  }
+
+  const movementTokens = [
+    "w",
+    "a",
+    "s",
+    "d",
+    "keyw",
+    "keya",
+    "keys",
+    "keyd",
+    "arrowup",
+    "arrowdown",
+    "arrowleft",
+    "arrowright",
+  ];
+
+  if (isGameScreenActive && (movementTokens.includes(key) || movementTokens.includes(code))) {
+    event.preventDefault();
+    if (key) {
+      keysPressed.add(key);
+    }
+    if (code) {
+      keysPressed.add(code);
+    }
   }
 }
 
@@ -945,7 +1240,12 @@ function handleKeyDown(event) {
  * Release movement keys when the user lets go of a key.
  */
 function handleKeyUp(event) {
-  keysPressed.delete(event.key.toLowerCase());
+  if (event.key) {
+    keysPressed.delete(event.key.toLowerCase());
+  }
+  if (event.code) {
+    keysPressed.delete(event.code.toLowerCase());
+  }
 }
 
 /**
@@ -971,9 +1271,15 @@ levelCards.forEach((card) => {
 });
 
 window.addEventListener("resize", resizeCanvas);
-window.addEventListener("keydown", handleKeyDown);
-window.addEventListener("keyup", handleKeyUp);
+window.addEventListener("keydown", handleKeyDown, { capture: true });
+window.addEventListener("keyup", handleKeyUp, { capture: true });
 window.addEventListener("blur", handleWindowBlur);
+
+canvas.addEventListener("pointerdown", () => {
+  if (isGameScreenActive) {
+    canvas.focus({ preventScroll: true });
+  }
+});
 
 if (typeof ResizeObserver !== "undefined" && canvasFrame) {
   const frameObserver = new ResizeObserver(resizeCanvas);
