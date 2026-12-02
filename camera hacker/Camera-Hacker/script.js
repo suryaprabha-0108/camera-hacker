@@ -1,8 +1,9 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 11 Script
+   G0331 Camera Hacker - Phase 12 Script
    Manages navigation, HUD controls, Level 1
    (Training Room), and Level 2 (Moving Blockers)
-   with 3 glowing animated security blockers.
+   with blocker collision, safe reset, exit
+   goal completion, and persistent Level 3 unlock.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -16,6 +17,7 @@ const screens = {
   "how-to-play-screen": document.getElementById("how-to-play-screen"),
   "game-screen": document.getElementById("game-screen"),
   "victory-screen": document.getElementById("victory-screen"),
+  "level3-screen": document.getElementById("level3-screen"),
   "exit-screen": document.getElementById("exit-screen"),
 };
 
@@ -40,6 +42,7 @@ const clueSequenceContainer = document.getElementById("clue-sequence-steps");
 const level2MissionInfo = document.getElementById("level2-mission-info");
 const alertBanner = document.getElementById("alert-banner");
 const sequenceErrorBanner = document.getElementById("sequence-error-banner");
+const sequenceErrorText = document.getElementById("sequence-error-text");
 const hackSuccessBanner = document.getElementById("hack-success-banner");
 const hackSuccessText = document.getElementById("hack-success-text");
 const clueSteps = document.querySelectorAll("#clue-sequence-steps .clue-step");
@@ -48,12 +51,18 @@ const hackProgressPanel = document.getElementById("hack-progress-panel");
 const hackTargetLabel = document.getElementById("hack-target-label");
 const hackPercentLabel = document.getElementById("hack-percent-label");
 const hackProgressFill = document.getElementById("hack-progress-fill");
+const victoryTag = document.getElementById("victory-tag");
+const victoryTitle = document.getElementById("victory-title");
+const victoryMessage = document.getElementById("victory-message");
 const victoryTime = document.getElementById("victory-time");
 const victoryScore = document.getElementById("victory-score");
+const victoryThirdLabel = document.getElementById("victory-third-label");
 const victoryCameras = document.getElementById("victory-cameras");
 const replayLevelBtn = document.getElementById("replay-level-btn");
 const nextLevelBtn = document.getElementById("next-level-btn");
 const victoryMenuBtn = document.getElementById("victory-menu-btn");
+const level3SelectBtn = document.getElementById("level3-select-btn");
+const level3MenuBtn = document.getElementById("level3-menu-btn");
 const exitTitle = document.getElementById("exit-title");
 const exitMessage = document.getElementById("exit-message");
 const backButtons = document.querySelectorAll('[data-action="back"]');
@@ -108,7 +117,7 @@ const sequenceState = {
   errorTimer: 0,
 };
 
-// Mission timer, score, and persistent unlock state (Phase 10)
+// Mission timer, score, and persistent unlock state (Phase 10 & Phase 12)
 const PROGRESS_STORAGE_KEY = "g0331_camera_hacker_progress";
 
 const missionStats = {
@@ -116,6 +125,9 @@ const missionStats = {
   mistakes: 0,
   score: 0,
   level2Unlocked: false,
+  level3Unlocked: false,
+  level2Completed: false,
+  blockerWarningTimer: 0,
 };
 
 // Security cameras placed inside the Training Room
@@ -186,7 +198,7 @@ const movingBlockers = [
     endRelY: 0.2,
     progress: 0.5,
     direction: -1,
-    speed: 0.4,
+    speed: 0.58,
     x: 0,
     y: 0,
     width: 34,
@@ -195,13 +207,13 @@ const movingBlockers = [
   },
   {
     id: "BLK-03",
-    startRelX: 0.86,
+    startRelX: 0.85,
     startRelY: 0.22,
-    endRelX: 0.86,
+    endRelX: 0.85,
     endRelY: 0.82,
     progress: 0.85,
     direction: -1,
-    speed: 0.38,
+    speed: 0.36,
     x: 0,
     y: 0,
     width: 34,
@@ -757,30 +769,55 @@ function calculateMissionScore() {
 }
 
 /**
- * Apply unlocked state to Level 2 card in Level Selection while keeping Levels 3-5 locked.
+ * Update a single level card's locked or unlocked UI state.
  */
-function updateLevelSelectionUI() {
-  const level2Card = document.querySelector('.level-card[data-level="2"]');
-  if (!level2Card) {
+function setLevelCardUnlocked(levelNumber, isUnlocked) {
+  const card = document.querySelector(`.level-card[data-level="${levelNumber}"]`);
+  if (!card) {
     return;
   }
 
-  const statusEl = level2Card.querySelector(".level-status");
+  const statusEl = card.querySelector(".level-status");
 
-  if (missionStats.level2Unlocked) {
-    level2Card.classList.remove("locked");
-    level2Card.classList.add("unlocked");
-    level2Card.disabled = false;
-    level2Card.setAttribute("aria-disabled", "false");
+  if (isUnlocked) {
+    card.classList.remove("locked");
+    card.classList.add("unlocked");
+    card.disabled = false;
+    card.setAttribute("aria-disabled", "false");
     if (statusEl) {
       statusEl.className = "level-status unlocked-badge";
       statusEl.textContent = "Unlocked";
     }
   } else {
-    level2Card.classList.remove("unlocked");
-    level2Card.classList.add("locked");
-    level2Card.disabled = true;
-    level2Card.setAttribute("aria-disabled", "true");
+    card.classList.remove("unlocked");
+    card.classList.add("locked");
+    card.disabled = true;
+    card.setAttribute("aria-disabled", "true");
+  }
+}
+
+/**
+ * Apply unlocked states to Levels 2 and 3 while keeping Levels 4-5 locked.
+ */
+function updateLevelSelectionUI() {
+  setLevelCardUnlocked(2, missionStats.level2Unlocked);
+  setLevelCardUnlocked(3, missionStats.level3Unlocked);
+}
+
+/**
+ * Save level unlock progress to localStorage.
+ */
+function saveProgress() {
+  try {
+    window.localStorage.setItem(
+      PROGRESS_STORAGE_KEY,
+      JSON.stringify({
+        level2Unlocked: missionStats.level2Unlocked,
+        level3Unlocked: missionStats.level3Unlocked,
+      })
+    );
+  } catch (error) {
+    // Ignore storage errors if blocked by browser privacy settings
   }
 }
 
@@ -793,9 +830,11 @@ function loadProgress() {
     if (raw) {
       const parsed = JSON.parse(raw);
       missionStats.level2Unlocked = Boolean(parsed && parsed.level2Unlocked);
+      missionStats.level3Unlocked = Boolean(parsed && parsed.level3Unlocked);
     }
   } catch (error) {
     missionStats.level2Unlocked = false;
+    missionStats.level3Unlocked = false;
   }
 
   updateLevelSelectionUI();
@@ -806,16 +845,34 @@ function loadProgress() {
  */
 function unlockLevelTwo() {
   missionStats.level2Unlocked = true;
-  try {
-    window.localStorage.setItem(
-      PROGRESS_STORAGE_KEY,
-      JSON.stringify({ level2Unlocked: true })
-    );
-  } catch (error) {
-    // Ignore storage errors if blocked by browser privacy settings
-  }
-
+  saveProgress();
   updateLevelSelectionUI();
+}
+
+/**
+ * Unlock Level 3 and persist progress in localStorage.
+ */
+function unlockLevelThree() {
+  missionStats.level3Unlocked = true;
+  saveProgress();
+  updateLevelSelectionUI();
+}
+
+/**
+ * Populate and open the Victory screen for Level 1 or Level 2.
+ */
+function showVictoryScreen({ tag, title, message, thirdLabel, thirdValue, replayLabel, nextLabel }) {
+  victoryTag.textContent = tag;
+  victoryTitle.textContent = title;
+  victoryMessage.textContent = message;
+  victoryTime.textContent = formatTime(missionStats.elapsedSeconds);
+  victoryScore.textContent = String(missionStats.score);
+  victoryThirdLabel.textContent = thirdLabel;
+  victoryCameras.textContent = thirdValue;
+  replayLevelBtn.textContent = replayLabel;
+  nextLevelBtn.textContent = nextLabel;
+
+  navigateTo("victory-screen");
 }
 
 /**
@@ -833,12 +890,49 @@ function completeLevelOne() {
   updateSequenceHUD();
   updateAlertUI(false);
 
-  victoryTime.textContent = formatTime(missionStats.elapsedSeconds);
-  victoryScore.textContent = String(missionStats.score);
-  victoryCameras.textContent = `${securityCameras.length} / ${securityCameras.length}`;
-
   unlockLevelTwo();
-  navigateTo("victory-screen");
+  showVictoryScreen({
+    tag: "TRAINING ROOM // MISSION COMPLETE",
+    title: "LEVEL 1 COMPLETED!",
+    message:
+      "All 3 security cameras were hacked in the exact required sequence. Level 2: Moving Blockers is now unlocked.",
+    thirdLabel: "Cameras Hacked",
+    thirdValue: `${securityCameras.length} / ${securityCameras.length}`,
+    replayLabel: "Replay Level 1",
+    nextLabel: "Next Level",
+  });
+}
+
+/**
+ * Complete Level 2 when the player avoids all blockers and reaches the exit safely.
+ */
+function completeLevelTwo() {
+  if (missionStats.level2Completed) {
+    return;
+  }
+
+  missionStats.level2Completed = true;
+  missionStats.score = calculateMissionScore();
+  updateTimerHUD();
+
+  hudObjectives.textContent = "Exit Reached";
+  hudStatus.textContent = "COMPLETED";
+  hudStatus.classList.remove("status-detected", "status-standby");
+  hudStatus.classList.add("status-safe");
+  sequenceErrorBanner.classList.add("hidden");
+  canvasFrame.classList.remove("detected");
+
+  unlockLevelThree();
+  showVictoryScreen({
+    tag: "MOVING BLOCKERS // MISSION COMPLETE",
+    title: "LEVEL 2 COMPLETED!",
+    message:
+      "You avoided all 3 moving security blockers and reached the exit safely. Level 3: Multiple Cameras is now unlocked.",
+    thirdLabel: "Blockers Avoided",
+    thirdValue: `${movingBlockers.length} / ${movingBlockers.length}`,
+    replayLabel: "Replay Level 2",
+    nextLabel: "Next Level",
+  });
 }
 
 /**
@@ -967,6 +1061,7 @@ function completeHacking() {
     hackingState.successTimer = 0;
     hackSuccessBanner.classList.add("hidden");
     sequenceState.errorTimer = SEQUENCE_ERROR_DISPLAY_SECONDS;
+    sequenceErrorText.textContent = "WRONG SEQUENCE! TRY AGAIN";
     sequenceErrorBanner.classList.remove("hidden");
   }
 
@@ -1015,6 +1110,26 @@ function updateHacking(deltaTime) {
  * Update HUD Mission Status and alert banner based on detection or completion state.
  */
 function updateAlertUI(detected) {
+  if (currentLevel === 2) {
+    if (missionStats.level2Completed) {
+      hudStatus.textContent = "COMPLETED";
+      hudStatus.classList.remove("status-detected", "status-standby");
+      hudStatus.classList.add("status-safe");
+      alertBanner.classList.add("hidden");
+      canvasFrame.classList.remove("detected");
+      return;
+    }
+
+    alertBanner.classList.add("hidden");
+    if (missionStats.blockerWarningTimer <= 0) {
+      hudStatus.textContent = "SAFE";
+      hudStatus.classList.remove("status-detected", "status-standby");
+      hudStatus.classList.add("status-safe");
+      canvasFrame.classList.remove("detected");
+    }
+    return;
+  }
+
   if (sequenceState.isCompleted) {
     hudStatus.textContent = "COMPLETED";
     hudStatus.classList.remove("status-detected", "status-standby");
@@ -1307,11 +1422,23 @@ function syncBlockersToRoom(room) {
 }
 
 /**
- * Animate the 3 moving security blockers smoothly along their patrol paths.
+ * Animate the 3 moving security blockers smoothly along their patrol paths
+ * and manage collision warning banner timing.
  */
 function updateMovingBlockers(deltaTime) {
   if (deltaTime <= 0) {
     return;
+  }
+
+  if (missionStats.blockerWarningTimer > 0) {
+    missionStats.blockerWarningTimer = Math.max(0, missionStats.blockerWarningTimer - deltaTime);
+    if (missionStats.blockerWarningTimer === 0 && !missionStats.level2Completed) {
+      sequenceErrorBanner.classList.add("hidden");
+      canvasFrame.classList.remove("detected");
+      hudStatus.textContent = "SAFE";
+      hudStatus.classList.remove("status-detected", "status-standby");
+      hudStatus.classList.add("status-safe");
+    }
   }
 
   movingBlockers.forEach((blocker) => {
@@ -1326,6 +1453,104 @@ function updateMovingBlockers(deltaTime) {
       blocker.direction = 1;
     }
   });
+}
+
+/**
+ * Return the Level 2 EXIT goal zone inside the right wall bay.
+ */
+function getLevel2ExitZone(room) {
+  const innerX = room.x + room.wallThickness;
+  const innerY = room.y + room.wallThickness;
+  const innerW = room.width - room.wallThickness * 2;
+  const innerH = room.height - room.wallThickness * 2;
+  const exitW = Math.max(28, innerW * 0.055);
+  const exitH = Math.max(52, innerH * 0.22);
+
+  return {
+    x: innerX + innerW - exitW - 4,
+    y: innerY + innerH / 2 - exitH / 2,
+    width: exitW,
+    height: exitH,
+  };
+}
+
+/**
+ * Draw the glowing Level 2 EXIT goal pad so the destination is unmistakable.
+ */
+function drawLevel2ExitZone(room) {
+  const exit = getLevel2ExitZone(room);
+
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 255, 157, 0.65)";
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = "rgba(0, 255, 157, 0.16)";
+  traceRoundedRect(exit.x, exit.y, exit.width, exit.height, 6);
+  ctx.fill();
+
+  ctx.strokeStyle = "#00ff9d";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#00ff9d";
+  ctx.font = '800 10px "Segoe UI", sans-serif';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("GOAL", exit.x + exit.width / 2, exit.y + exit.height / 2 - 7);
+  ctx.fillText(">>>", exit.x + exit.width / 2, exit.y + exit.height / 2 + 7);
+  ctx.restore();
+}
+
+/**
+ * Detect player collisions with Level 2 moving blockers and check EXIT goal reach.
+ */
+function checkLevel2Gameplay(room) {
+  if (missionStats.level2Completed) {
+    return;
+  }
+
+  const playerBox = {
+    x: player.x - player.width * 0.5,
+    y: player.y - player.height * 0.5,
+    width: player.width,
+    height: player.height,
+  };
+
+  // 1. Check collision against all 3 moving blockers
+  for (const blocker of movingBlockers) {
+    const blockerBox = {
+      x: blocker.x - blocker.width / 2,
+      y: blocker.y - blocker.height / 2,
+      width: blocker.width,
+      height: blocker.height,
+    };
+
+    if (rectsOverlap(playerBox, blockerBox)) {
+      missionStats.mistakes += 1;
+      keysPressed.clear();
+
+      // Reset player safely to the entrance zone so they never get stuck
+      player.relX = 0.11;
+      player.relY = 0.5;
+      player.facing = 1;
+      syncPlayerToRoom(room);
+
+      missionStats.blockerWarningTimer = 2.0;
+      sequenceErrorText.textContent = "WARNING! BLOCKER HIT! RESET TO START";
+      sequenceErrorBanner.classList.remove("hidden");
+      canvasFrame.classList.add("detected");
+      hudStatus.textContent = "COLLISION";
+      hudStatus.classList.remove("status-safe", "status-standby");
+      hudStatus.classList.add("status-detected");
+      return;
+    }
+  }
+
+  // 2. Check if the player reached the Level 2 EXIT zone safely
+  const exitZone = getLevel2ExitZone(room);
+  if (rectsOverlap(playerBox, exitZone)) {
+    completeLevelTwo();
+  }
 }
 
 /**
@@ -1426,8 +1651,8 @@ function configureLevelHUD() {
     clueSequenceContainer.classList.add("hidden");
     level2MissionInfo.classList.remove("hidden");
 
-    hudObjectives.textContent = "Explore Sector 02";
-    hudStatus.textContent = "SAFE";
+    hudObjectives.textContent = missionStats.level2Completed ? "Exit Reached" : "Reach EXIT";
+    hudStatus.textContent = missionStats.level2Completed ? "COMPLETED" : "SAFE";
     hudStatus.classList.remove("status-detected", "status-standby");
     hudStatus.classList.add("status-safe");
   } else {
@@ -1464,6 +1689,7 @@ function renderCanvas(width, height) {
     syncBlockersToRoom(room);
     syncPlayerToRoom(room);
     drawBlockerPaths(room);
+    drawLevel2ExitZone(room);
     drawRoomWalls(room);
     drawPlayer(room);
     drawMovingBlockers();
@@ -1508,13 +1734,18 @@ function gameLoop(timestamp) {
   const rect = target.getBoundingClientRect();
 
   if (rect.width > 0 && rect.height > 0) {
-    if (!sequenceState.isCompleted) {
+    const levelDone = currentLevel === 1 ? sequenceState.isCompleted : missionStats.level2Completed;
+    if (!levelDone) {
       missionStats.elapsedSeconds += deltaTime;
       updateTimerHUD();
     }
     updatePlayer(deltaTime, rect.width, rect.height);
     if (currentLevel === 2) {
       updateMovingBlockers(deltaTime);
+      const room = getRoomBounds(rect.width, rect.height);
+      syncBlockersToRoom(room);
+      syncPlayerToRoom(room);
+      checkLevel2Gameplay(room);
     } else {
       updateHacking(deltaTime);
     }
@@ -1545,6 +1776,7 @@ function stopGameLoop() {
   hackingState.nearbyCamera = null;
   hackingState.successTimer = 0;
   sequenceState.errorTimer = 0;
+  missionStats.blockerWarningTimer = 0;
   hackPrompt.classList.add("hidden");
   hackSuccessBanner.classList.add("hidden");
   sequenceErrorBanner.classList.add("hidden");
@@ -1578,9 +1810,12 @@ function resetLevelState(levelNumber = 1) {
   missionStats.elapsedSeconds = 0;
   missionStats.mistakes = 0;
   missionStats.score = 0;
+  missionStats.level2Completed = false;
+  missionStats.blockerWarningTimer = 0;
   hackPrompt.classList.add("hidden");
   hackSuccessBanner.classList.add("hidden");
   hackSuccessText.textContent = "CAMERA HACKED SUCCESSFULLY";
+  sequenceErrorText.textContent = "WRONG SEQUENCE! TRY AGAIN";
   sequenceErrorBanner.classList.add("hidden");
   securityCameras.forEach((cam) => {
     cam.isDetecting = false;
@@ -1685,17 +1920,27 @@ function handleLevelSelect(event) {
     startLevel(1);
   } else if (card.dataset.level === "2" && missionStats.level2Unlocked) {
     startLevel(2);
+  } else if (card.dataset.level === "3" && missionStats.level3Unlocked) {
+    navigateTo("level3-screen");
   }
 }
 
 /**
- * Replay Level 1 cleanly from the Victory screen.
+ * Replay the currently finished level cleanly from the Victory screen.
  */
-function handleReplayLevelOne() {
-  resetLevelState(1);
-  navigationHistory.length = 0;
-  navigationHistory.push("title-screen", "level-select-screen", "game-screen");
-  showScreen("game-screen");
+function handleReplayCurrentLevel() {
+  startLevel(currentLevel);
+}
+
+/**
+ * Advance to the next unlocked level or preview from the Victory screen.
+ */
+function handleNextLevel() {
+  if (currentLevel === 1) {
+    startLevel(2);
+  } else {
+    navigateTo("level3-screen");
+  }
 }
 
 /**
@@ -1791,9 +2036,15 @@ howToPlayBtn.addEventListener("click", () => navigateTo("how-to-play-screen"));
 exitBtn.addEventListener("click", () => navigateTo("exit-screen"));
 confirmExitBtn.addEventListener("click", handleConfirmExit);
 backToMenuBtn.addEventListener("click", navigateToMainMenu);
-replayLevelBtn.addEventListener("click", handleReplayLevelOne);
-nextLevelBtn.addEventListener("click", () => startLevel(2));
+replayLevelBtn.addEventListener("click", handleReplayCurrentLevel);
+nextLevelBtn.addEventListener("click", handleNextLevel);
 victoryMenuBtn.addEventListener("click", navigateToMainMenu);
+level3SelectBtn.addEventListener("click", () => {
+  navigationHistory.length = 0;
+  navigationHistory.push("title-screen", "level-select-screen");
+  showScreen("level-select-screen");
+});
+level3MenuBtn.addEventListener("click", navigateToMainMenu);
 
 backButtons.forEach((button) => {
   button.addEventListener("click", navigateBack);
