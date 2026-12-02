@@ -1,10 +1,8 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 10 Script
-   Manages navigation, HUD controls, the 2D
-   security room canvas, player movement,
-   camera detection, sequence hacking,
-   Level 1 completion, score, timer, and
-   persistent Level 2 unlocking.
+   G0331 Camera Hacker - Phase 11 Script
+   Manages navigation, HUD controls, Level 1
+   (Training Room), and Level 2 (Moving Blockers)
+   with 3 glowing animated security blockers.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -18,7 +16,6 @@ const screens = {
   "how-to-play-screen": document.getElementById("how-to-play-screen"),
   "game-screen": document.getElementById("game-screen"),
   "victory-screen": document.getElementById("victory-screen"),
-  "level2-screen": document.getElementById("level2-screen"),
   "exit-screen": document.getElementById("exit-screen"),
 };
 
@@ -27,12 +24,20 @@ const howToPlayBtn = document.getElementById("how-to-play-btn");
 const exitBtn = document.getElementById("exit-btn");
 const confirmExitBtn = document.getElementById("confirm-exit-btn");
 const backToMenuBtn = document.getElementById("back-to-menu-btn");
+const hudLevel = document.getElementById("hud-level");
 const hudTimer = document.getElementById("hud-timer");
 const hudStatus = document.getElementById("hud-status");
+const hudStatActive = document.getElementById("hud-stat-active");
+const hudStatHacked = document.getElementById("hud-stat-hacked");
+const hudStatSequence = document.getElementById("hud-stat-sequence");
+const hudStatBlockers = document.getElementById("hud-stat-blockers");
 const hudActiveCameras = document.getElementById("hud-active-cameras");
 const hudHackedCameras = document.getElementById("hud-hacked-cameras");
 const hudSequence = document.getElementById("hud-sequence");
 const hudObjectives = document.getElementById("hud-objectives");
+const clueLabel = document.getElementById("clue-label");
+const clueSequenceContainer = document.getElementById("clue-sequence-steps");
+const level2MissionInfo = document.getElementById("level2-mission-info");
 const alertBanner = document.getElementById("alert-banner");
 const sequenceErrorBanner = document.getElementById("sequence-error-banner");
 const hackSuccessBanner = document.getElementById("hack-success-banner");
@@ -49,8 +54,6 @@ const victoryCameras = document.getElementById("victory-cameras");
 const replayLevelBtn = document.getElementById("replay-level-btn");
 const nextLevelBtn = document.getElementById("next-level-btn");
 const victoryMenuBtn = document.getElementById("victory-menu-btn");
-const level2SelectBtn = document.getElementById("level2-select-btn");
-const level2MenuBtn = document.getElementById("level2-menu-btn");
 const exitTitle = document.getElementById("exit-title");
 const exitMessage = document.getElementById("exit-message");
 const backButtons = document.querySelectorAll('[data-action="back"]');
@@ -74,11 +77,12 @@ const player = {
 // Track currently pressed movement keys
 const keysPressed = new Set();
 
-// Animation loop state
+// Animation loop and active level state
 let animationFrameId = null;
 let lastFrameTime = 0;
 let isGameScreenActive = false;
 let isPlayerDetected = false;
+let currentLevel = 1;
 
 // Hacking settings and state (Phase 8 & Phase 9)
 const HACK_DURATION_SECONDS = 3;
@@ -154,6 +158,55 @@ const securityCameras = [
     range: 150,
     isDetecting: false,
     isHacked: false,
+  },
+];
+
+// Level 2 moving security blockers (collision & damage come in future phases)
+const movingBlockers = [
+  {
+    id: "BLK-01",
+    startRelX: 0.36,
+    startRelY: 0.18,
+    endRelX: 0.36,
+    endRelY: 0.62,
+    progress: 0.1,
+    direction: 1,
+    speed: 0.45, // path cycles per second
+    x: 0,
+    y: 0,
+    width: 34,
+    height: 34,
+    pulsePhase: 0,
+  },
+  {
+    id: "BLK-02",
+    startRelX: 0.44,
+    startRelY: 0.2,
+    endRelX: 0.7,
+    endRelY: 0.2,
+    progress: 0.5,
+    direction: -1,
+    speed: 0.4,
+    x: 0,
+    y: 0,
+    width: 34,
+    height: 34,
+    pulsePhase: 1.5,
+  },
+  {
+    id: "BLK-03",
+    startRelX: 0.86,
+    startRelY: 0.22,
+    endRelX: 0.86,
+    endRelY: 0.82,
+    progress: 0.85,
+    direction: -1,
+    speed: 0.38,
+    x: 0,
+    y: 0,
+    width: 34,
+    height: 34,
+    pulsePhase: 3.0,
   },
 ];
 
@@ -233,11 +286,13 @@ function drawFloorGrid(room) {
   }
 
   // Subtle floor sector watermark
-  ctx.fillStyle = "rgba(0, 240, 255, 0.16)";
+  ctx.fillStyle = currentLevel === 2 ? "rgba(255, 140, 66, 0.16)" : "rgba(0, 240, 255, 0.16)";
   ctx.font = `700 ${Math.max(12, Math.min(22, innerW * 0.024))}px "Segoe UI", sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("SECTOR 01 // TRAINING ROOM", innerX + innerW / 2, innerY + innerH / 2);
+  const sectorText =
+    currentLevel === 2 ? "SECTOR 02 // MOVING BLOCKERS" : "SECTOR 01 // TRAINING ROOM";
+  ctx.fillText(sectorText, innerX + innerW / 2, innerY + innerH / 2);
 
   ctx.restore();
 }
@@ -282,7 +337,7 @@ function drawRoomMarkers(room) {
 }
 
 /**
- * Return the interior partition walls inside the Training Room.
+ * Return the interior partition walls for the active level.
  * Shared by both rendering and collision detection.
  */
 function getInteriorWalls(room) {
@@ -292,6 +347,15 @@ function getInteriorWalls(room) {
   const innerH = room.height - room.wallThickness * 2;
   const thick = room.wallThickness * 1.15;
 
+  if (currentLevel === 2) {
+    return [
+      { x: innerX + innerW * 0.22, y: innerY + innerH * 0.14, width: thick, height: innerH * 0.32 },
+      { x: innerX + innerW * 0.22, y: innerY + innerH * 0.72, width: innerW * 0.24, height: thick },
+      { x: innerX + innerW * 0.54, y: innerY + innerH * 0.3, width: thick, height: innerH * 0.42 },
+      { x: innerX + innerW * 0.76, y: innerY + innerH * 0.16, width: thick, height: innerH * 0.3 },
+    ];
+  }
+
   return [
     { x: innerX + innerW * 0.25, y: innerY + innerH * 0.2, width: thick, height: innerH * 0.35 },
     { x: innerX + innerW * 0.68, y: innerY + innerH * 0.45, width: thick, height: innerH * 0.35 },
@@ -300,31 +364,33 @@ function getInteriorWalls(room) {
 }
 
 /**
- * Draw the outer security room walls, neon corners, and simple interior dividers.
+ * Draw the outer security room walls, neon corners, and interior dividers.
  */
 function drawRoomWalls(room) {
   const { x, y, width, height, wallThickness } = room;
+  const outerBorder = currentLevel === 2 ? "#00d9ff" : "#00f0ff";
+  const innerBorder = currentLevel === 2 ? "#ff8c42" : "#00ff9d";
 
   ctx.save();
-  ctx.shadowColor = "rgba(0, 240, 255, 0.5)";
+  ctx.shadowColor = currentLevel === 2 ? "rgba(0, 217, 255, 0.48)" : "rgba(0, 240, 255, 0.5)";
   ctx.shadowBlur = 12;
 
   // Outer perimeter walls (Top, Bottom, Left, Right)
-  drawWallBlock(x, y, width, wallThickness, "#00f0ff");
-  drawWallBlock(x, y + height - wallThickness, width, wallThickness, "#00f0ff");
-  drawWallBlock(x, y, wallThickness, height, "#00f0ff");
-  drawWallBlock(x + width - wallThickness, y, wallThickness, height, "#00f0ff");
+  drawWallBlock(x, y, width, wallThickness, outerBorder);
+  drawWallBlock(x, y + height - wallThickness, width, wallThickness, outerBorder);
+  drawWallBlock(x, y, wallThickness, height, outerBorder);
+  drawWallBlock(x + width - wallThickness, y, wallThickness, height, outerBorder);
 
-  // Simple interior training room partition walls
-  ctx.shadowColor = "rgba(0, 255, 157, 0.4)";
+  // Interior partition walls
+  ctx.shadowColor = currentLevel === 2 ? "rgba(255, 140, 66, 0.38)" : "rgba(0, 255, 157, 0.4)";
   const interiorWalls = getInteriorWalls(room);
   interiorWalls.forEach((wall) => {
-    drawWallBlock(wall.x, wall.y, wall.width, wall.height, "#00ff9d");
+    drawWallBlock(wall.x, wall.y, wall.width, wall.height, innerBorder);
   });
 
-  // Neon green corner nodes on the room frame
+  // Neon corner nodes on the room frame
   const cornerSize = wallThickness + 4;
-  ctx.fillStyle = "#00ff9d";
+  ctx.fillStyle = currentLevel === 2 ? "#ff8c42" : "#00ff9d";
   ctx.fillRect(x - 2, y - 2, cornerSize, cornerSize);
   ctx.fillRect(x + width - cornerSize + 2, y - 2, cornerSize, cornerSize);
   ctx.fillRect(x - 2, y + height - cornerSize + 2, cornerSize, cornerSize);
@@ -1218,7 +1284,167 @@ function resizeCanvas() {
 }
 
 /**
- * Render the 2D dark futuristic security room on the HTML5 Canvas.
+ * Sync moving blockers' pixel positions and sizes to the Level 2 room.
+ */
+function syncBlockersToRoom(room) {
+  const innerX = room.x + room.wallThickness;
+  const innerY = room.y + room.wallThickness;
+  const innerW = room.width - room.wallThickness * 2;
+  const innerH = room.height - room.wallThickness * 2;
+  const blockerSize = Math.max(24, Math.min(38, Math.min(innerW, innerH) * 0.08));
+
+  movingBlockers.forEach((blocker) => {
+    const startX = innerX + innerW * blocker.startRelX;
+    const startY = innerY + innerH * blocker.startRelY;
+    const endX = innerX + innerW * blocker.endRelX;
+    const endY = innerY + innerH * blocker.endRelY;
+
+    blocker.width = blockerSize;
+    blocker.height = blockerSize;
+    blocker.x = startX + (endX - startX) * blocker.progress;
+    blocker.y = startY + (endY - startY) * blocker.progress;
+  });
+}
+
+/**
+ * Animate the 3 moving security blockers smoothly along their patrol paths.
+ */
+function updateMovingBlockers(deltaTime) {
+  if (deltaTime <= 0) {
+    return;
+  }
+
+  movingBlockers.forEach((blocker) => {
+    blocker.pulsePhase += deltaTime * 5;
+    blocker.progress += blocker.direction * blocker.speed * deltaTime;
+
+    if (blocker.progress >= 1) {
+      blocker.progress = 1;
+      blocker.direction = -1;
+    } else if (blocker.progress <= 0) {
+      blocker.progress = 0;
+      blocker.direction = 1;
+    }
+  });
+}
+
+/**
+ * Draw visible movement paths and anchor nodes for Level 2 blockers.
+ */
+function drawBlockerPaths(room) {
+  const innerX = room.x + room.wallThickness;
+  const innerY = room.y + room.wallThickness;
+  const innerW = room.width - room.wallThickness * 2;
+  const innerH = room.height - room.wallThickness * 2;
+
+  ctx.save();
+  movingBlockers.forEach((blocker) => {
+    const startX = innerX + innerW * blocker.startRelX;
+    const startY = innerY + innerH * blocker.startRelY;
+    const endX = innerX + innerW * blocker.endRelX;
+    const endY = innerY + innerH * blocker.endRelY;
+
+    // Visible dashed patrol track
+    ctx.strokeStyle = "rgba(255, 123, 0, 0.45)";
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([7, 6]);
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
+
+    // Glowing endpoint nodes
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#ff8c42";
+    ctx.beginPath();
+    ctx.arc(startX, startY, 4, 0, Math.PI * 2);
+    ctx.arc(endX, endY, 4, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+/**
+ * Draw the 3 glowing red/orange security blockers in Level 2.
+ */
+function drawMovingBlockers() {
+  movingBlockers.forEach((blocker) => {
+    const { x, y, width, height, pulsePhase, id } = blocker;
+    const halfW = width / 2;
+    const halfH = height / 2;
+    const glowIntensity = 10 + Math.sin(pulsePhase) * 4;
+
+    ctx.save();
+    ctx.shadowColor = "rgba(255, 77, 46, 0.85)";
+    ctx.shadowBlur = glowIntensity;
+
+    // Dark armored blocker body with glowing orange-red border
+    ctx.fillStyle = "#261015";
+    traceRoundedRect(x - halfW, y - halfH, width, height, 6);
+    ctx.fill();
+
+    ctx.strokeStyle = "#ff5a2f";
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Inner glowing energy core
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = "#ff8c42";
+    const coreSize = width * 0.36;
+    traceRoundedRect(x - coreSize / 2, y - coreSize / 2, coreSize, coreSize, 3);
+    ctx.fill();
+
+    // Center red core dot & ID tag
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#ff2e4c";
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(2.5, width * 0.1), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#ffb067";
+    ctx.font = '700 9px "Segoe UI", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    ctx.fillText(id, x, y - halfH - 4);
+
+    ctx.restore();
+  });
+}
+
+/**
+ * Configure the HUD and mission clue bar for the active level (1 or 2).
+ */
+function configureLevelHUD() {
+  if (currentLevel === 2) {
+    hudLevel.textContent = "Level 02: Moving Blockers";
+    hudStatActive.classList.add("hidden");
+    hudStatHacked.classList.add("hidden");
+    hudStatSequence.classList.add("hidden");
+    hudStatBlockers.classList.remove("hidden");
+
+    clueLabel.classList.add("hidden");
+    clueSequenceContainer.classList.add("hidden");
+    level2MissionInfo.classList.remove("hidden");
+
+    hudObjectives.textContent = "Explore Sector 02";
+    hudStatus.textContent = "SAFE";
+    hudStatus.classList.remove("status-detected", "status-standby");
+    hudStatus.classList.add("status-safe");
+  } else {
+    hudLevel.textContent = "Level 01: Training Room";
+    hudStatActive.classList.remove("hidden");
+    hudStatHacked.classList.remove("hidden");
+    hudStatSequence.classList.remove("hidden");
+    hudStatBlockers.classList.add("hidden");
+
+    clueLabel.classList.remove("hidden");
+    clueSequenceContainer.classList.remove("hidden");
+    level2MissionInfo.classList.add("hidden");
+  }
+}
+
+/**
+ * Render the active 2D security room (Level 1 or Level 2) on the HTML5 Canvas.
  */
 function renderCanvas(width, height) {
   if (width <= 0 || height <= 0) {
@@ -1232,12 +1458,23 @@ function renderCanvas(width, height) {
   ctx.fillRect(0, 0, width, height);
 
   const room = getRoomBounds(width, height);
+  drawFloorGrid(room);
+
+  if (currentLevel === 2) {
+    syncBlockersToRoom(room);
+    syncPlayerToRoom(room);
+    drawBlockerPaths(room);
+    drawRoomWalls(room);
+    drawPlayer(room);
+    drawMovingBlockers();
+    return;
+  }
+
   syncCamerasToRoom(room);
   syncPlayerToRoom(room);
   updateNearbyHackPrompt();
   updateCameraDetection();
 
-  drawFloorGrid(room);
   drawCameraVisionCones(room);
   drawRoomWalls(room);
   drawPlayer(room);
@@ -1276,7 +1513,11 @@ function gameLoop(timestamp) {
       updateTimerHUD();
     }
     updatePlayer(deltaTime, rect.width, rect.height);
-    updateHacking(deltaTime);
+    if (currentLevel === 2) {
+      updateMovingBlockers(deltaTime);
+    } else {
+      updateHacking(deltaTime);
+    }
     renderCanvas(rect.width, rect.height);
   }
 
@@ -1320,9 +1561,10 @@ function stopGameLoop() {
 }
 
 /**
- * Reset the player, cameras, hacking, and sequence state for a fresh Level 1 start.
+ * Reset the player, cameras, blockers, and HUD state for the selected level.
  */
-function resetLevelState() {
+function resetLevelState(levelNumber = 1) {
+  currentLevel = levelNumber;
   player.relX = 0.11;
   player.relY = 0.5;
   player.facing = 1;
@@ -1344,10 +1586,30 @@ function resetLevelState() {
     cam.isDetecting = false;
     cam.isHacked = false;
   });
+
+  // Reset Level 2 blocker positions cleanly
+  movingBlockers[0].progress = 0.1;
+  movingBlockers[0].direction = 1;
+  movingBlockers[1].progress = 0.5;
+  movingBlockers[1].direction = -1;
+  movingBlockers[2].progress = 0.85;
+  movingBlockers[2].direction = -1;
+
   updateTimerHUD();
   updateCameraCountsHUD();
   updateSequenceHUD();
   updateAlertUI(false);
+  configureLevelHUD();
+}
+
+/**
+ * Start Level 1 or Level 2 and display the Canvas game screen.
+ */
+function startLevel(levelNumber) {
+  resetLevelState(levelNumber);
+  navigationHistory.length = 0;
+  navigationHistory.push("title-screen", "level-select-screen", "game-screen");
+  showScreen("game-screen");
 }
 
 /**
@@ -1420,10 +1682,9 @@ function handleLevelSelect(event) {
   }
 
   if (card.dataset.level === "1") {
-    resetLevelState();
-    navigateTo("game-screen");
+    startLevel(1);
   } else if (card.dataset.level === "2" && missionStats.level2Unlocked) {
-    navigateTo("level2-screen");
+    startLevel(2);
   }
 }
 
@@ -1431,7 +1692,7 @@ function handleLevelSelect(event) {
  * Replay Level 1 cleanly from the Victory screen.
  */
 function handleReplayLevelOne() {
-  resetLevelState();
+  resetLevelState(1);
   navigationHistory.length = 0;
   navigationHistory.push("title-screen", "level-select-screen", "game-screen");
   showScreen("game-screen");
@@ -1466,7 +1727,7 @@ function handleKeyDown(event) {
     return;
   }
 
-  if (isGameScreenActive && (key === "e" || code === "keye")) {
+  if (isGameScreenActive && currentLevel === 1 && (key === "e" || code === "keye")) {
     event.preventDefault();
     if (event.repeat || hackingState.isHacking) {
       return;
@@ -1531,14 +1792,8 @@ exitBtn.addEventListener("click", () => navigateTo("exit-screen"));
 confirmExitBtn.addEventListener("click", handleConfirmExit);
 backToMenuBtn.addEventListener("click", navigateToMainMenu);
 replayLevelBtn.addEventListener("click", handleReplayLevelOne);
-nextLevelBtn.addEventListener("click", () => navigateTo("level2-screen"));
+nextLevelBtn.addEventListener("click", () => startLevel(2));
 victoryMenuBtn.addEventListener("click", navigateToMainMenu);
-level2SelectBtn.addEventListener("click", () => {
-  navigationHistory.length = 0;
-  navigationHistory.push("title-screen", "level-select-screen");
-  showScreen("level-select-screen");
-});
-level2MenuBtn.addEventListener("click", navigateToMainMenu);
 
 backButtons.forEach((button) => {
   button.addEventListener("click", navigateBack);

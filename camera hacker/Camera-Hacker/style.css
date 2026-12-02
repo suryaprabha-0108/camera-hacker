@@ -435,6 +435,16 @@ body {
   color: var(--accent-red);
 }
 
+.hud-value.status-blocker {
+  color: #ff8c42;
+}
+
+.level2-mission-info {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #ffb067;
+}
+
 .hud-back-btn {
   padding: 0.55rem 1.15rem;
   font-size: 0.8rem;

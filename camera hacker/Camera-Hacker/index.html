@@ -125,7 +125,7 @@
       <header class="game-hud">
         <div class="hud-brand">
           <span class="hud-title">CAMERA HACKER</span>
-          <span class="hud-level">Level 01: Training Room</span>
+          <span id="hud-level" class="hud-level">Level 01: Training Room</span>
         </div>
 
         <div class="hud-stats">
@@ -133,17 +133,21 @@
             <span class="hud-label">Timer</span>
             <span id="hud-timer" class="hud-value">00:00</span>
           </div>
-          <div class="hud-stat">
+          <div id="hud-stat-active" class="hud-stat">
             <span class="hud-label">Active Cams</span>
             <span id="hud-active-cameras" class="hud-value status-active-cam">3</span>
           </div>
-          <div class="hud-stat">
+          <div id="hud-stat-hacked" class="hud-stat">
             <span class="hud-label">Hacked</span>
             <span id="hud-hacked-cameras" class="hud-value status-safe">0</span>
           </div>
-          <div class="hud-stat">
+          <div id="hud-stat-sequence" class="hud-stat">
             <span class="hud-label">Sequence</span>
             <span id="hud-sequence" class="hud-value">0 / 3</span>
+          </div>
+          <div id="hud-stat-blockers" class="hud-stat hidden">
+            <span class="hud-label">Blockers</span>
+            <span id="hud-blockers" class="hud-value status-blocker">3</span>
           </div>
           <div class="hud-stat">
             <span class="hud-label">Objectives</span>
@@ -160,9 +164,9 @@
         </button>
       </header>
 
-      <!-- Phase 9: Mission Clue bar showing required camera hacking sequence -->
-      <div class="mission-clue-bar" aria-label="Mission Clue">
-        <span class="clue-label">Mission Clue — Hack Sequence:</span>
+      <!-- Phase 9 / 11: Mission Clue / Level Info bar -->
+      <div class="mission-clue-bar" aria-label="Mission Information">
+        <span id="clue-label" class="clue-label">Mission Clue — Hack Sequence:</span>
         <div id="clue-sequence-steps" class="clue-steps">
           <span class="clue-step active" data-step="0">1. CAM-01</span>
           <span class="clue-arrow" aria-hidden="true">→</span>
@@ -170,6 +174,9 @@
           <span class="clue-arrow" aria-hidden="true">→</span>
           <span class="clue-step" data-step="2">3. CAM-02</span>
         </div>
+        <span id="level2-mission-info" class="level2-mission-info hidden">
+          Security Facility Sector 02 — Observe the 3 moving security blocker paths.
+        </span>
       </div>
 
       <div class="canvas-stage">
@@ -244,21 +251,6 @@
           <button id="next-level-btn" class="btn btn-primary" type="button">Next Level</button>
           <button id="replay-level-btn" class="btn btn-secondary" type="button">Replay Level 1</button>
           <button id="victory-menu-btn" class="btn btn-back" type="button">Back to Main Menu</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- Level 2 Unlocked Placeholder screen (gameplay begins in later phases) -->
-    <section id="level2-screen" class="screen hidden" aria-labelledby="level2-title">
-      <div class="panel-card">
-        <p class="system-tag">LEVEL 02 // UNLOCKED</p>
-        <h2 id="level2-title" class="screen-heading">Moving Blockers</h2>
-        <p class="panel-message">
-          Level 2 is unlocked and saved to your progress. Moving Blockers gameplay will be built in the next phase.
-        </p>
-        <div class="menu-buttons">
-          <button id="level2-select-btn" class="btn btn-secondary" type="button">Level Selection</button>
-          <button id="level2-menu-btn" class="btn btn-back" type="button">Back to Main Menu</button>
         </div>
       </div>
     </section>
