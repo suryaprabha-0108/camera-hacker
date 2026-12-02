@@ -1,9 +1,9 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 8 Script
+   G0331 Camera Hacker - Phase 9 Script
    Manages navigation, HUD controls, the 2D
    security room canvas, player movement,
-   camera detection, and camera hacking.
-   Sequence puzzles come in later phases.
+   camera detection, camera hacking, and
+   camera hacking sequence validation.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -27,8 +27,12 @@ const backToMenuBtn = document.getElementById("back-to-menu-btn");
 const hudStatus = document.getElementById("hud-status");
 const hudActiveCameras = document.getElementById("hud-active-cameras");
 const hudHackedCameras = document.getElementById("hud-hacked-cameras");
+const hudSequence = document.getElementById("hud-sequence");
 const alertBanner = document.getElementById("alert-banner");
+const sequenceErrorBanner = document.getElementById("sequence-error-banner");
 const hackSuccessBanner = document.getElementById("hack-success-banner");
+const hackSuccessText = document.getElementById("hack-success-text");
+const clueSteps = document.querySelectorAll("#clue-sequence-steps .clue-step");
 const hackPrompt = document.getElementById("hack-prompt");
 const hackProgressPanel = document.getElementById("hack-progress-panel");
 const hackTargetLabel = document.getElementById("hack-target-label");
@@ -63,11 +67,13 @@ let lastFrameTime = 0;
 let isGameScreenActive = false;
 let isPlayerDetected = false;
 
-// Hacking settings and state (Phase 8)
+// Hacking settings and state (Phase 8 & Phase 9)
 const HACK_DURATION_SECONDS = 3;
 const HACK_MIN_INTERACTION_RADIUS = 85;
 const HACK_MAX_INTERACTION_RADIUS = 125;
 const HACK_SUCCESS_DISPLAY_SECONDS = 2.5;
+const SEQUENCE_ERROR_DISPLAY_SECONDS = 2.8;
+const CORRECT_CAMERA_SEQUENCE = ["CAM-01", "CAM-03", "CAM-02"];
 
 const hackingState = {
   isHacking: false,
@@ -77,6 +83,12 @@ const hackingState = {
   interactionRadius: 95,
   successTimer: 0,
   effectPhase: 0,
+};
+
+const sequenceState = {
+  currentIndex: 0,
+  isCompleted: false,
+  errorTimer: 0,
 };
 
 // Security cameras placed inside the Training Room
@@ -612,6 +624,22 @@ function updateCameraCountsHUD() {
 }
 
 /**
+ * Update HUD sequence progress counter and mission clue step highlights.
+ */
+function updateSequenceHUD() {
+  hudSequence.textContent = `${sequenceState.currentIndex} / ${CORRECT_CAMERA_SEQUENCE.length}`;
+
+  clueSteps.forEach((stepEl, index) => {
+    stepEl.classList.remove("completed", "active");
+    if (index < sequenceState.currentIndex) {
+      stepEl.classList.add("completed");
+    } else if (!sequenceState.isCompleted && index === sequenceState.currentIndex) {
+      stepEl.classList.add("active");
+    }
+  });
+}
+
+/**
  * Find the closest unhacked camera within interaction range of the player.
  */
 function getNearbyHackableCamera() {
@@ -654,9 +682,13 @@ function updateNearbyHackPrompt() {
  * Begin hacking the specified camera for ~3 seconds.
  */
 function startHacking(cam) {
-  if (!cam || cam.isHacked || hackingState.isHacking) {
+  if (!cam || cam.isHacked || hackingState.isHacking || sequenceState.isCompleted) {
     return;
   }
+
+  // Clear any previous sequence error banner when starting a fresh hack
+  sequenceState.errorTimer = 0;
+  sequenceErrorBanner.classList.add("hidden");
 
   hackingState.isHacking = true;
   hackingState.targetCamera = cam;
@@ -684,32 +716,71 @@ function cancelHacking() {
 }
 
 /**
- * Disable the hacked camera, update HUD counts, and show success message.
+ * Validate the hacked camera against the expected sequence, update HUD,
+ * and either advance progress or reset safely on wrong sequence.
  */
 function completeHacking() {
   const target = hackingState.targetCamera;
-  if (target) {
-    target.isHacked = true;
-    target.isDetecting = false;
+  cancelHacking();
+
+  if (!target) {
+    return;
   }
 
-  cancelHacking();
-  hackingState.nearbyCamera = getNearbyHackableCamera();
-  hackingState.successTimer = HACK_SUCCESS_DISPLAY_SECONDS;
-  hackSuccessBanner.classList.remove("hidden");
+  const expectedCameraId = CORRECT_CAMERA_SEQUENCE[sequenceState.currentIndex];
+
+  if (target.id === expectedCameraId) {
+    // Correct camera hacked: disable it and advance the sequence
+    target.isHacked = true;
+    target.isDetecting = false;
+    sequenceState.currentIndex += 1;
+
+    if (sequenceState.currentIndex >= CORRECT_CAMERA_SEQUENCE.length) {
+      sequenceState.isCompleted = true;
+      hackingState.successTimer = 0;
+      hackSuccessText.textContent = "SEQUENCE COMPLETED!";
+      hackSuccessBanner.classList.remove("hidden");
+    } else {
+      hackingState.successTimer = HACK_SUCCESS_DISPLAY_SECONDS;
+      hackSuccessText.textContent = "CAMERA HACKED SUCCESSFULLY";
+      hackSuccessBanner.classList.remove("hidden");
+    }
+  } else {
+    // Wrong camera hacked: do not count it and reset sequence for retry
+    sequenceState.currentIndex = 0;
+    sequenceState.isCompleted = false;
+    securityCameras.forEach((cam) => {
+      cam.isHacked = false;
+      cam.isDetecting = false;
+    });
+
+    hackingState.successTimer = 0;
+    hackSuccessBanner.classList.add("hidden");
+    sequenceState.errorTimer = SEQUENCE_ERROR_DISPLAY_SECONDS;
+    sequenceErrorBanner.classList.remove("hidden");
+  }
 
   updateCameraCountsHUD();
+  updateSequenceHUD();
   updateCameraDetection();
+  updateNearbyHackPrompt();
 }
 
 /**
- * Update hacking progress, nearby prompt visibility, and success toast timer.
+ * Update hacking progress, nearby prompt visibility, and message timers.
  */
 function updateHacking(deltaTime) {
-  if (hackingState.successTimer > 0) {
+  if (!sequenceState.isCompleted && hackingState.successTimer > 0) {
     hackingState.successTimer = Math.max(0, hackingState.successTimer - deltaTime);
     if (hackingState.successTimer === 0) {
       hackSuccessBanner.classList.add("hidden");
+    }
+  }
+
+  if (sequenceState.errorTimer > 0) {
+    sequenceState.errorTimer = Math.max(0, sequenceState.errorTimer - deltaTime);
+    if (sequenceState.errorTimer === 0) {
+      sequenceErrorBanner.classList.add("hidden");
     }
   }
 
@@ -731,9 +802,18 @@ function updateHacking(deltaTime) {
 }
 
 /**
- * Update HUD Mission Status and alert banner based on detection state.
+ * Update HUD Mission Status and alert banner based on detection or completion state.
  */
 function updateAlertUI(detected) {
+  if (sequenceState.isCompleted) {
+    hudStatus.textContent = "ALL CAMERAS HACKED";
+    hudStatus.classList.remove("status-detected", "status-standby");
+    hudStatus.classList.add("status-safe");
+    alertBanner.classList.add("hidden");
+    canvasFrame.classList.remove("detected");
+    return;
+  }
+
   if (detected) {
     hudStatus.textContent = "DETECTED";
     hudStatus.classList.remove("status-safe", "status-standby");
@@ -947,11 +1027,28 @@ function drawHackingEffects() {
 }
 
 /**
- * Render all security cameras inside the Training Room.
+ * Draw each camera's unique ID label cleanly inside the room floor.
+ */
+function drawCameraLabel(cam) {
+  const offsetX = cam.relX > 0.5 ? -18 : 18;
+  const offsetY = cam.relY < 0.5 ? 20 : -20;
+
+  ctx.save();
+  ctx.font = '700 10px "Segoe UI", sans-serif';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = cam.isHacked ? "#00ff9d" : "#00f0ff";
+  ctx.fillText(cam.id, cam.x + offsetX, cam.y + offsetY);
+  ctx.restore();
+}
+
+/**
+ * Render all security cameras and their ID labels inside the Training Room.
  */
 function drawSecurityCameras() {
   securityCameras.forEach((cam) => {
     drawCameraUnit(cam);
+    drawCameraLabel(cam);
   });
 }
 
@@ -1058,8 +1155,10 @@ function stopGameLoop() {
   cancelHacking();
   hackingState.nearbyCamera = null;
   hackingState.successTimer = 0;
+  sequenceState.errorTimer = 0;
   hackPrompt.classList.add("hidden");
   hackSuccessBanner.classList.add("hidden");
+  sequenceErrorBanner.classList.add("hidden");
   isPlayerDetected = false;
   securityCameras.forEach((cam) => {
     cam.isDetecting = false;
@@ -1073,7 +1172,7 @@ function stopGameLoop() {
 }
 
 /**
- * Reset the player, cameras, and hacking state for a fresh Level 1 start.
+ * Reset the player, cameras, hacking, and sequence state for a fresh Level 1 start.
  */
 function resetLevelState() {
   player.relX = 0.11;
@@ -1083,13 +1182,19 @@ function resetLevelState() {
   cancelHacking();
   hackingState.nearbyCamera = null;
   hackingState.successTimer = 0;
+  sequenceState.currentIndex = 0;
+  sequenceState.isCompleted = false;
+  sequenceState.errorTimer = 0;
   hackPrompt.classList.add("hidden");
   hackSuccessBanner.classList.add("hidden");
+  hackSuccessText.textContent = "CAMERA HACKED SUCCESSFULLY";
+  sequenceErrorBanner.classList.add("hidden");
   securityCameras.forEach((cam) => {
     cam.isDetecting = false;
     cam.isHacked = false;
   });
   updateCameraCountsHUD();
+  updateSequenceHUD();
   updateAlertUI(false);
 }
 

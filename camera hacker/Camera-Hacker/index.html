@@ -142,6 +142,10 @@
             <span id="hud-hacked-cameras" class="hud-value status-safe">0</span>
           </div>
           <div class="hud-stat">
+            <span class="hud-label">Sequence</span>
+            <span id="hud-sequence" class="hud-value">0 / 3</span>
+          </div>
+          <div class="hud-stat">
             <span class="hud-label">Mission Status</span>
             <span id="hud-status" class="hud-value status-safe">SAFE</span>
           </div>
@@ -152,6 +156,18 @@
         </button>
       </header>
 
+      <!-- Phase 9: Mission Clue bar showing required camera hacking sequence -->
+      <div class="mission-clue-bar" aria-label="Mission Clue">
+        <span class="clue-label">Mission Clue — Hack Sequence:</span>
+        <div id="clue-sequence-steps" class="clue-steps">
+          <span class="clue-step active" data-step="0">1. CAM-01</span>
+          <span class="clue-arrow" aria-hidden="true">→</span>
+          <span class="clue-step" data-step="1">2. CAM-03</span>
+          <span class="clue-arrow" aria-hidden="true">→</span>
+          <span class="clue-step" data-step="2">3. CAM-02</span>
+        </div>
+      </div>
+
       <div class="canvas-stage">
         <div id="canvas-frame" class="canvas-frame">
           <div id="alert-banner" class="alert-banner hidden" role="status" aria-live="assertive">
@@ -159,9 +175,14 @@
             <span>WARNING! CAMERA DETECTED YOU!</span>
           </div>
 
+          <div id="sequence-error-banner" class="sequence-error-banner hidden" role="status" aria-live="assertive">
+            <span class="alert-dot" aria-hidden="true"></span>
+            <span>WRONG SEQUENCE! TRY AGAIN</span>
+          </div>
+
           <div id="hack-success-banner" class="hack-success-banner hidden" role="status" aria-live="polite">
             <span class="success-dot" aria-hidden="true"></span>
-            <span>CAMERA HACKED SUCCESSFULLY</span>
+            <span id="hack-success-text">CAMERA HACKED SUCCESSFULLY</span>
           </div>
 
           <div id="hack-prompt" class="hack-prompt hidden" aria-live="polite">

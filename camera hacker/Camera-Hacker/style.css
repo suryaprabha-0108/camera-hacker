@@ -471,8 +471,88 @@ body {
   box-shadow: 0 0 32px rgba(255, 77, 109, 0.35);
 }
 
-.canvas-frame.detected .hack-success-banner {
+.canvas-frame.detected .hack-success-banner,
+.canvas-frame.detected .sequence-error-banner {
   top: 3.35rem;
+}
+
+/* Phase 9: Mission Clue Bar & Wrong Sequence Banner */
+.mission-clue-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.85rem;
+  padding: 0.5rem 1rem;
+  background: rgba(6, 12, 22, 0.96);
+  border-bottom: 1px solid rgba(0, 240, 255, 0.2);
+  font-size: 0.8rem;
+}
+
+.clue-label {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.clue-steps {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.clue-step {
+  padding: 0.2rem 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  border-radius: 6px;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(142, 166, 191, 0.25);
+  transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.clue-step.active {
+  color: var(--accent-cyan);
+  background: rgba(0, 240, 255, 0.12);
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.22);
+}
+
+.clue-step.completed {
+  color: var(--accent-green);
+  background: rgba(0, 255, 157, 0.12);
+  border-color: rgba(0, 255, 157, 0.45);
+}
+
+.clue-arrow {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.sequence-error-banner {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  max-width: calc(100% - 1.5rem);
+  padding: 0.5rem 1rem;
+  font-size: clamp(0.75rem, 2vw, 0.9rem);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #ffe5ea;
+  background: rgba(68, 12, 20, 0.94);
+  border: 1px solid var(--accent-red);
+  border-radius: 8px;
+  box-shadow: 0 0 22px rgba(255, 77, 109, 0.45);
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 .alert-banner {
@@ -656,7 +736,8 @@ body {
   }
 
   .alert-banner,
-  .hack-success-banner {
+  .hack-success-banner,
+  .sequence-error-banner {
     white-space: normal;
     text-align: center;
     padding: 0.4rem 0.75rem;
