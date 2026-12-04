@@ -551,6 +551,44 @@ body {
   letter-spacing: 0.1em;
 }
 
+.hud-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.hud-stat.timer-warning {
+  border-color: rgba(255, 184, 0, 0.78);
+  background: rgba(56, 36, 6, 0.9);
+  box-shadow: 0 0 14px rgba(255, 184, 0, 0.35);
+}
+
+.hud-stat.timer-warning .hud-value {
+  color: #ffd166;
+}
+
+@keyframes timerCriticalPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 12px rgba(255, 46, 76, 0.45);
+    border-color: rgba(255, 77, 109, 0.85);
+  }
+  50% {
+    box-shadow: 0 0 24px rgba(255, 46, 76, 0.85);
+    border-color: #ff2e4c;
+  }
+}
+
+.hud-stat.timer-critical {
+  background: rgba(68, 10, 20, 0.94);
+  animation: timerCriticalPulse 0.9s ease-in-out infinite;
+}
+
+.hud-stat.timer-critical .hud-value {
+  color: #ff5c77;
+  text-shadow: 0 0 10px rgba(255, 46, 76, 0.7);
+}
+
 .canvas-stage {
   flex: 1;
   min-width: 0;
@@ -728,6 +766,71 @@ body {
   background-color: var(--accent-green);
   box-shadow: 0 0 10px var(--accent-green);
   flex-shrink: 0;
+}
+
+.time-warning-banner {
+  position: absolute;
+  bottom: 3.4rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  max-width: calc(100% - 1.5rem);
+  padding: 0.45rem 1rem;
+  font-size: clamp(0.75rem, 2vw, 0.9rem);
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: #fff6db;
+  background: rgba(58, 34, 6, 0.94);
+  border: 1px solid #ffb800;
+  border-radius: 8px;
+  box-shadow: 0 0 20px rgba(255, 184, 0, 0.4);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.time-warning-banner.critical {
+  color: #ffe5ea;
+  background: rgba(68, 10, 20, 0.95);
+  border-color: var(--accent-red);
+  box-shadow: 0 0 24px rgba(255, 46, 76, 0.55);
+}
+
+.time-warning-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: #ffb800;
+  box-shadow: 0 0 10px #ffb800;
+  flex-shrink: 0;
+}
+
+.time-warning-banner.critical .time-warning-dot {
+  background-color: var(--accent-red);
+  box-shadow: 0 0 10px var(--accent-red);
+}
+
+.pause-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  background: rgba(4, 9, 18, 0.78);
+  backdrop-filter: blur(4px);
+}
+
+.pause-title {
+  font-size: clamp(1.35rem, 3.2vw, 2rem);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--accent-cyan);
+  text-shadow: 0 0 18px rgba(0, 240, 255, 0.5);
 }
 
 .hack-prompt {

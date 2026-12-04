@@ -1,7 +1,7 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 22 Script
-   Manages navigation, HUD controls, balanced
-   Levels 1-5, Health/Escape & Progress Saves.
+   G0331 Camera Hacker - Phase 23 Script
+   Manages navigation, HUD controls, Levels 1-5,
+   Health/Escape & Countdown Timer System.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -24,7 +24,11 @@ const howToPlayBtn = document.getElementById("how-to-play-btn");
 const exitBtn = document.getElementById("exit-btn");
 const confirmExitBtn = document.getElementById("confirm-exit-btn");
 const backToMenuBtn = document.getElementById("back-to-menu-btn");
+const pauseBtn = document.getElementById("pause-btn");
+const resumeBtn = document.getElementById("resume-btn");
+const pauseOverlay = document.getElementById("pause-overlay");
 const hudLevel = document.getElementById("hud-level");
+const hudTimerStat = document.getElementById("hud-stat-timer");
 const hudTimer = document.getElementById("hud-timer");
 const hudStatus = document.getElementById("hud-status");
 const hudStatActive = document.getElementById("hud-stat-active");
@@ -53,6 +57,8 @@ const sequenceErrorBanner = document.getElementById("sequence-error-banner");
 const sequenceErrorText = document.getElementById("sequence-error-text");
 const hackSuccessBanner = document.getElementById("hack-success-banner");
 const hackSuccessText = document.getElementById("hack-success-text");
+const timeWarningBanner = document.getElementById("time-warning-banner");
+const timeWarningText = document.getElementById("time-warning-text");
 const hackPrompt = document.getElementById("hack-prompt");
 const hackProgressPanel = document.getElementById("hack-progress-panel");
 const hackTargetLabel = document.getElementById("hack-target-label");
@@ -68,6 +74,8 @@ const victoryCameras = document.getElementById("victory-cameras");
 const replayLevelBtn = document.getElementById("replay-level-btn");
 const nextLevelBtn = document.getElementById("next-level-btn");
 const victoryMenuBtn = document.getElementById("victory-menu-btn");
+const gameOverTag = document.getElementById("game-over-tag");
+const gameOverTitle = document.getElementById("game-over-title");
 const gameOverMessage = document.getElementById("game-over-message");
 const retryLevelBtn = document.getElementById("retry-level-btn");
 const gameOverMenuBtn = document.getElementById("game-over-menu-btn");
@@ -112,6 +120,16 @@ const ESCAPE_BANNER_SECONDS = 2.0;
 const CAUGHT_BANNER_SECONDS = 2.2;
 const MAX_LIVES = 3;
 const LIFE_HIT_COOLDOWN_SECONDS = 0.8;
+const LEVEL_TIME_LIMITS = {
+  1: 120,
+  2: 150,
+  3: 180,
+  4: 210,
+  5: 240,
+};
+const TIME_WARNING_30_SECONDS = 30;
+const TIME_WARNING_10_SECONDS = 10;
+const TIME_WARNING_BANNER_SECONDS = 2.6;
 const CORRECT_CAMERA_SEQUENCE = ["CAM-01", "CAM-03", "CAM-02"];
 const LEVEL3_CAMERA_SEQUENCE = ["CAM-02", "CAM-01", "CAM-04", "CAM-03", "CAM-05"];
 const LEVEL5_CAMERA_SEQUENCE = ["CAM-03", "CAM-01", "CAM-05", "CAM-02", "CAM-06", "CAM-04"];
@@ -152,6 +170,12 @@ const PROGRESS_STORAGE_KEY = "g0331_camera_hacker_progress";
 
 const missionStats = {
   elapsedSeconds: 0,
+  timeRemaining: LEVEL_TIME_LIMITS[1],
+  warn30Shown: false,
+  warn10Shown: false,
+  timeWarningTimer: 0,
+  isPaused: false,
+  isTimeUp: false,
   mistakes: 0,
   score: 0,
   level2Unlocked: false,
@@ -297,9 +321,9 @@ const level5Cameras = [
   },
   {
     id: "CAM-02",
-    relX: 0.14,
-    relY: 0.93,
-    angle: -Math.PI * 0.24, // Up-right into lower-left hall (overlaps CAM-01)
+    relX: 0.15,
+    relY: 0.92,
+    angle: -Math.PI * 0.22, // Up-right into lower-left hall (overlaps CAM-01)
     fov: Math.PI / 3.2,
     rangeRatio: 0.42,
     x: 0,
@@ -338,7 +362,7 @@ const level5Cameras = [
     id: "CAM-05",
     relX: 0.93,
     relY: 0.08,
-    angle: Math.PI * 0.72, // Down-left toward right wing (overlaps CAM-03 & CAM-06)
+    angle: Math.PI * 0.74, // Down-left toward right wing (overlaps CAM-03 & CAM-06)
     fov: Math.PI / 3.2,
     rangeRatio: 0.44,
     x: 0,
@@ -351,7 +375,7 @@ const level5Cameras = [
     id: "CAM-06",
     relX: 0.93,
     relY: 0.92,
-    angle: -Math.PI * 0.7, // Up-left toward final exit approach (overlaps CAM-04 & CAM-05)
+    angle: -Math.PI * 0.74, // Up-left toward final exit approach (overlaps CAM-04 & CAM-05)
     fov: Math.PI / 3.2,
     rangeRatio: 0.44,
     x: 0,
@@ -845,7 +869,7 @@ function getInteriorWalls(room) {
       { x: innerX + innerW * 0.22, y: innerY + innerH * 0.14, width: thick, height: innerH * 0.32 },
       { x: innerX + innerW * 0.22, y: innerY + innerH * 0.72, width: innerW * 0.24, height: thick },
       { x: innerX + innerW * 0.54, y: innerY + innerH * 0.3, width: thick, height: innerH * 0.42 },
-      { x: innerX + innerW * 0.76, y: innerY + innerH * 0.16, width: thick, height: innerH * 0.3 },
+      { x: innerX + innerW * 0.76, y: innerY + innerH * 0.16, width: thick, height: innerH * 0.24 },
     ];
   }
 
@@ -1325,7 +1349,14 @@ function updateSequenceHUD() {
 }
 
 /**
- * Format elapsed seconds as MM:SS and update the HUD timer display.
+ * Return the countdown time limit in seconds for the given level.
+ */
+function getLevelTimeLimit(levelNumber) {
+  return LEVEL_TIME_LIMITS[levelNumber] || LEVEL_TIME_LIMITS[1];
+}
+
+/**
+ * Format seconds as MM:SS and update the HUD countdown timer & warning states.
  */
 function formatTime(totalSeconds) {
   const wholeSeconds = Math.max(0, Math.floor(totalSeconds));
@@ -1335,7 +1366,116 @@ function formatTime(totalSeconds) {
 }
 
 function updateTimerHUD() {
-  hudTimer.textContent = formatTime(missionStats.elapsedSeconds);
+  const remainingDisplay = Math.ceil(Math.max(0, missionStats.timeRemaining));
+  hudTimer.textContent = formatTime(remainingDisplay);
+
+  if (hudTimerStat) {
+    hudTimerStat.classList.remove("timer-warning", "timer-critical");
+    if (remainingDisplay <= TIME_WARNING_10_SECONDS) {
+      hudTimerStat.classList.add("timer-critical");
+    } else if (remainingDisplay <= TIME_WARNING_30_SECONDS) {
+      hudTimerStat.classList.add("timer-warning");
+    }
+  }
+}
+
+/**
+ * Show a brief non-repeating time warning banner at 30s or 10s remaining.
+ */
+function showTimeWarningBanner(message, isCritical) {
+  if (!timeWarningBanner || !timeWarningText) {
+    return;
+  }
+  missionStats.timeWarningTimer = TIME_WARNING_BANNER_SECONDS;
+  timeWarningText.textContent = message;
+  timeWarningBanner.classList.toggle("critical", Boolean(isCritical));
+  timeWarningBanner.classList.remove("hidden");
+}
+
+/**
+ * Pause or resume the active level cleanly without jumping timer deltaTime.
+ */
+function setGamePaused(paused) {
+  if (!isGameScreenActive || playerHealth.isGameOver || missionStats.isTimeUp) {
+    return;
+  }
+  missionStats.isPaused = Boolean(paused);
+  keysPressed.clear();
+  lastFrameTime = 0;
+
+  if (pauseOverlay) {
+    pauseOverlay.classList.toggle("hidden", !missionStats.isPaused);
+  }
+  if (pauseBtn) {
+    pauseBtn.textContent = missionStats.isPaused ? "Resume" : "Pause";
+  }
+}
+
+function togglePause() {
+  setGamePaused(!missionStats.isPaused);
+}
+
+/**
+ * End the current attempt when the countdown reaches zero without losing saved progress.
+ */
+function triggerTimeUp() {
+  if (missionStats.isTimeUp) {
+    return;
+  }
+
+  missionStats.isTimeUp = true;
+  missionStats.timeRemaining = 0;
+  updateTimerHUD();
+
+  if (gameOverTag) {
+    gameOverTag.textContent = "TIMER EXPIRED // MISSION ABORTED";
+  }
+  if (gameOverTitle) {
+    gameOverTitle.textContent = "TIME UP!";
+  }
+  if (gameOverMessage) {
+    gameOverMessage.textContent =
+      "Time ran out before you completed the mission. Retry the current level or return to the Main Menu.";
+  }
+
+  navigateTo("game-over-screen");
+}
+
+/**
+ * Count down level timer, trigger 30s and 10s warnings once each, and handle Time Up.
+ * Returns true if Time Up ended the attempt.
+ */
+function updateLevelTimer(deltaTime) {
+  if (missionStats.timeWarningTimer > 0 && deltaTime > 0) {
+    missionStats.timeWarningTimer = Math.max(0, missionStats.timeWarningTimer - deltaTime);
+    if (missionStats.timeWarningTimer === 0 && timeWarningBanner) {
+      timeWarningBanner.classList.add("hidden");
+    }
+  }
+
+  if (deltaTime <= 0 || missionStats.isPaused || missionStats.isTimeUp) {
+    return false;
+  }
+
+  missionStats.elapsedSeconds += deltaTime;
+  missionStats.timeRemaining = Math.max(0, missionStats.timeRemaining - deltaTime);
+  updateTimerHUD();
+
+  if (missionStats.timeRemaining <= 0) {
+    triggerTimeUp();
+    return true;
+  }
+
+  if (!missionStats.warn10Shown && missionStats.timeRemaining <= TIME_WARNING_10_SECONDS) {
+    missionStats.warn10Shown = true;
+    missionStats.warn30Shown = true;
+    showTimeWarningBanner("HURRY! ONLY 10 SECONDS REMAINING!", true);
+  } else if (!missionStats.warn30Shown && missionStats.timeRemaining <= TIME_WARNING_30_SECONDS) {
+    missionStats.warn30Shown = true;
+    showTimeWarningBanner("WARNING: 30 SECONDS REMAINING!", false);
+  }
+
+  return false;
 }
 
 /**
@@ -1899,6 +2039,12 @@ function updateLivesHUD(animateLoss = false) {
  */
 function triggerGameOver(reasonText) {
   playerHealth.isGameOver = true;
+  if (gameOverTag) {
+    gameOverTag.textContent = "SECURITY ALERT // CONNECTION TERMINATED";
+  }
+  if (gameOverTitle) {
+    gameOverTitle.textContent = "GAME OVER";
+  }
   if (gameOverMessage) {
     gameOverMessage.textContent = `${reasonText} Retry the current level or return to the Main Menu.`;
   }
@@ -3242,7 +3388,9 @@ function gameLoop(timestamp) {
 
   if (rect.width > 0 && rect.height > 0) {
     const levelDone =
-      currentLevel === 1 || currentLevel === 3
+      playerHealth.isGameOver ||
+      missionStats.isTimeUp ||
+      (currentLevel === 1 || currentLevel === 3
         ? sequenceState.isCompleted
         : currentLevel === 2
           ? missionStats.level2Completed
@@ -3250,42 +3398,45 @@ function gameLoop(timestamp) {
             ? missionStats.level4ActiveRunCompleted
             : currentLevel === 5
               ? missionStats.level5ActiveRunCompleted
-              : false;
-    if (!levelDone) {
-      missionStats.elapsedSeconds += deltaTime;
-      updateTimerHUD();
-    }
-    if (playerHealth.hitCooldownTimer > 0 && deltaTime > 0) {
-      playerHealth.hitCooldownTimer = Math.max(0, playerHealth.hitCooldownTimer - deltaTime);
-    }
-    updatePlayer(deltaTime, rect.width, rect.height);
-    const room = getRoomBounds(rect.width, rect.height);
-    if (currentLevel === 2) {
-      updateMovingBlockers(deltaTime);
-      syncBlockersToRoom(room);
-      syncPlayerToRoom(room);
-      checkLevel2Gameplay(room);
-    } else if (currentLevel === 4) {
-      updateLevel4Lasers(deltaTime);
-      syncLasersToRoom(room);
-      syncPlayerToRoom(room);
-      checkLevel4Gameplay(room);
-    } else if (currentLevel === 5) {
-      updateLevel4Lasers(deltaTime);
-      updateHacking(deltaTime);
-      syncCamerasToRoom(room);
-      syncLasersToRoom(room);
-      syncPlayerToRoom(room);
-      updateCameraEscapeSystem(deltaTime, room);
-      checkLevel5Gameplay(room);
-    } else if (currentLevel === 1 || currentLevel === 3) {
-      updateHacking(deltaTime);
-      syncCamerasToRoom(room);
-      syncPlayerToRoom(room);
-      updateCameraEscapeSystem(deltaTime, room);
-    }
-    if (currentLevel === 2 || currentLevel === 4) {
-      updateCameraEscapeSystem(deltaTime, room);
+              : false);
+
+    if (!levelDone && !missionStats.isPaused) {
+      if (updateLevelTimer(deltaTime)) {
+        animationFrameId = window.requestAnimationFrame(gameLoop);
+        return;
+      }
+      if (playerHealth.hitCooldownTimer > 0 && deltaTime > 0) {
+        playerHealth.hitCooldownTimer = Math.max(0, playerHealth.hitCooldownTimer - deltaTime);
+      }
+      updatePlayer(deltaTime, rect.width, rect.height);
+      const room = getRoomBounds(rect.width, rect.height);
+      if (currentLevel === 2) {
+        updateMovingBlockers(deltaTime);
+        syncBlockersToRoom(room);
+        syncPlayerToRoom(room);
+        checkLevel2Gameplay(room);
+      } else if (currentLevel === 4) {
+        updateLevel4Lasers(deltaTime);
+        syncLasersToRoom(room);
+        syncPlayerToRoom(room);
+        checkLevel4Gameplay(room);
+      } else if (currentLevel === 5) {
+        updateLevel4Lasers(deltaTime);
+        updateHacking(deltaTime);
+        syncCamerasToRoom(room);
+        syncLasersToRoom(room);
+        syncPlayerToRoom(room);
+        updateCameraEscapeSystem(deltaTime, room);
+        checkLevel5Gameplay(room);
+      } else if (currentLevel === 1 || currentLevel === 3) {
+        updateHacking(deltaTime);
+        syncCamerasToRoom(room);
+        syncPlayerToRoom(room);
+        updateCameraEscapeSystem(deltaTime, room);
+      }
+      if (currentLevel === 2 || currentLevel === 4) {
+        updateCameraEscapeSystem(deltaTime, room);
+      }
     }
     renderCanvas(rect.width, rect.height);
   }
@@ -3321,6 +3472,18 @@ function stopGameLoop() {
   playerHealth.hitCooldownTimer = 0;
   missionStats.blockerWarningTimer = 0;
   missionStats.laserWarningTimer = 0;
+  missionStats.timeWarningTimer = 0;
+  missionStats.isPaused = false;
+  if (pauseOverlay) {
+    pauseOverlay.classList.add("hidden");
+  }
+  if (pauseBtn) {
+    pauseBtn.textContent = "Pause";
+  }
+  if (timeWarningBanner) {
+    timeWarningBanner.classList.add("hidden");
+    timeWarningBanner.classList.remove("critical");
+  }
   if (hudEscapeStat) {
     hudEscapeStat.classList.add("hidden");
   }
@@ -3358,8 +3521,24 @@ function resetLevelState(levelNumber = 1) {
   sequenceState.isCompleted = false;
   sequenceState.errorTimer = 0;
   missionStats.elapsedSeconds = 0;
+  missionStats.timeRemaining = getLevelTimeLimit(levelNumber);
+  missionStats.warn30Shown = false;
+  missionStats.warn10Shown = false;
+  missionStats.timeWarningTimer = 0;
+  missionStats.isPaused = false;
+  missionStats.isTimeUp = false;
   missionStats.mistakes = 0;
   missionStats.score = 0;
+  if (pauseOverlay) {
+    pauseOverlay.classList.add("hidden");
+  }
+  if (pauseBtn) {
+    pauseBtn.textContent = "Pause";
+  }
+  if (timeWarningBanner) {
+    timeWarningBanner.classList.add("hidden");
+    timeWarningBanner.classList.remove("critical");
+  }
   missionStats.level2Completed = false;
   missionStats.level4ActiveRunCompleted = false;
   missionStats.level5ActiveRunCompleted = false;
@@ -3559,6 +3738,18 @@ function handleKeyDown(event) {
     return;
   }
 
+  if (isGameScreenActive && (key === "p" || code === "keyp")) {
+    event.preventDefault();
+    if (!event.repeat) {
+      togglePause();
+    }
+    return;
+  }
+
+  if (missionStats.isPaused) {
+    return;
+  }
+
   if (
     isGameScreenActive &&
     (currentLevel === 1 || currentLevel === 3 || currentLevel === 5) &&
@@ -3627,6 +3818,12 @@ howToPlayBtn.addEventListener("click", () => navigateTo("how-to-play-screen"));
 exitBtn.addEventListener("click", () => navigateTo("exit-screen"));
 confirmExitBtn.addEventListener("click", handleConfirmExit);
 backToMenuBtn.addEventListener("click", navigateToMainMenu);
+if (pauseBtn) {
+  pauseBtn.addEventListener("click", togglePause);
+}
+if (resumeBtn) {
+  resumeBtn.addEventListener("click", () => setGamePaused(false));
+}
 replayLevelBtn.addEventListener("click", handleReplayCurrentLevel);
 nextLevelBtn.addEventListener("click", handleNextLevel);
 victoryMenuBtn.addEventListener("click", navigateToMainMenu);

@@ -136,9 +136,9 @@
               <span id="hud-lives-count" class="lives-count">3</span>
             </span>
           </div>
-          <div class="hud-stat">
+          <div id="hud-stat-timer" class="hud-stat">
             <span class="hud-label">Timer</span>
-            <span id="hud-timer" class="hud-value">00:00</span>
+            <span id="hud-timer" class="hud-value">02:00</span>
           </div>
           <div id="hud-stat-active" class="hud-stat">
             <span class="hud-label">Active Cams</span>
@@ -174,9 +174,14 @@
           </div>
         </div>
 
-        <button id="back-to-menu-btn" class="btn btn-back hud-back-btn" type="button">
-          Back to Menu
-        </button>
+        <div class="hud-actions">
+          <button id="pause-btn" class="btn btn-secondary hud-back-btn" type="button">
+            Pause
+          </button>
+          <button id="back-to-menu-btn" class="btn btn-back hud-back-btn" type="button">
+            Back to Menu
+          </button>
+        </div>
       </header>
 
       <!-- Phase 9 / 11: Mission Clue / Level Info bar -->
@@ -223,6 +228,16 @@
           <div id="hack-success-banner" class="hack-success-banner hidden" role="status" aria-live="polite">
             <span class="success-dot" aria-hidden="true"></span>
             <span id="hack-success-text">CAMERA HACKED SUCCESSFULLY</span>
+          </div>
+
+          <div id="time-warning-banner" class="time-warning-banner hidden" role="status" aria-live="assertive">
+            <span class="time-warning-dot" aria-hidden="true"></span>
+            <span id="time-warning-text">WARNING: 30 SECONDS REMAINING!</span>
+          </div>
+
+          <div id="pause-overlay" class="pause-overlay hidden" role="dialog" aria-label="Game Paused">
+            <p class="pause-title">GAME PAUSED</p>
+            <button id="resume-btn" class="btn btn-primary hud-back-btn" type="button">Resume</button>
           </div>
 
           <div id="hack-prompt" class="hack-prompt hidden" aria-live="polite">
@@ -292,7 +307,7 @@
             <path d="M12 2 1 21h22L12 2Zm1 14h-2v-2h2v2Zm0-4h-2V8h2v4Z" />
           </svg>
         </div>
-        <p class="system-tag game-over-tag">SECURITY ALERT // CONNECTION TERMINATED</p>
+        <p id="game-over-tag" class="system-tag game-over-tag">SECURITY ALERT // CONNECTION TERMINATED</p>
         <h2 id="game-over-title" class="screen-heading game-over-heading">GAME OVER</h2>
         <p id="game-over-message" class="panel-message">
           You lost all 3 lives. Retry the current level or return to the Main Menu.
