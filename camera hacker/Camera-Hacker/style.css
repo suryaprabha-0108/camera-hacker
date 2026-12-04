@@ -431,6 +431,12 @@ body {
   text-shadow: 0 0 10px rgba(255, 77, 109, 0.7);
 }
 
+.hud-stat-escape {
+  border-color: rgba(255, 77, 109, 0.75);
+  background: rgba(60, 8, 18, 0.88);
+  box-shadow: 0 0 14px rgba(255, 77, 109, 0.35);
+}
+
 .hud-value.status-active-cam {
   color: var(--accent-red);
 }

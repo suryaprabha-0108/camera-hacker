@@ -1,8 +1,7 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 19 Script
-   Manages navigation, HUD controls, Levels 1-4,
-   and Level 5 (Final Mission) full camera +
-   laser security gameplay & final completion.
+   G0331 Camera Hacker - Phase 20 Script
+   Manages navigation, HUD controls, Levels 1-5,
+   and Camera Detection Penalty & Escape System.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -36,6 +35,8 @@ const hudActiveCameras = document.getElementById("hud-active-cameras");
 const hudHackedCameras = document.getElementById("hud-hacked-cameras");
 const hudSequence = document.getElementById("hud-sequence");
 const hudLasers = document.getElementById("hud-lasers");
+const hudEscapeStat = document.getElementById("hud-stat-escape");
+const hudEscapeTimer = document.getElementById("hud-escape-timer");
 const hudObjectives = document.getElementById("hud-objectives");
 const clueLabel = document.getElementById("clue-label");
 const clueSequenceContainer = document.getElementById("clue-sequence-steps");
@@ -44,6 +45,7 @@ const level3MissionInfo = document.getElementById("level3-mission-info");
 const level4MissionInfo = document.getElementById("level4-mission-info");
 const level5MissionInfo = document.getElementById("level5-mission-info");
 const alertBanner = document.getElementById("alert-banner");
+const alertBannerText = document.getElementById("alert-banner-text");
 const sequenceErrorBanner = document.getElementById("sequence-error-banner");
 const sequenceErrorText = document.getElementById("sequence-error-text");
 const hackSuccessBanner = document.getElementById("hack-success-banner");
@@ -99,9 +101,21 @@ const HACK_MIN_INTERACTION_RADIUS = 85;
 const HACK_MAX_INTERACTION_RADIUS = 125;
 const HACK_SUCCESS_DISPLAY_SECONDS = 2.5;
 const SEQUENCE_ERROR_DISPLAY_SECONDS = 2.8;
+const DETECTION_ESCAPE_SECONDS = 3;
+const ESCAPE_BANNER_SECONDS = 2.0;
+const CAUGHT_BANNER_SECONDS = 2.2;
 const CORRECT_CAMERA_SEQUENCE = ["CAM-01", "CAM-03", "CAM-02"];
 const LEVEL3_CAMERA_SEQUENCE = ["CAM-02", "CAM-01", "CAM-04", "CAM-03", "CAM-05"];
 const LEVEL5_CAMERA_SEQUENCE = ["CAM-03", "CAM-01", "CAM-05", "CAM-02", "CAM-06", "CAM-04"];
+
+const detectionState = {
+  isDetected: false,
+  escapeRemaining: DETECTION_ESCAPE_SECONDS,
+  escapedMessageTimer: 0,
+  caughtMessageTimer: 0,
+};
+
+let alarmAudioContext = null;
 
 const hackingState = {
   isHacking: false,
@@ -1667,8 +1681,9 @@ function startHacking(cam) {
     return;
   }
 
-  // Clear any previous sequence error banner when starting a fresh hack
+  // Clear any previous sequence error or escape banner when starting a fresh hack
   sequenceState.errorTimer = 0;
+  detectionState.escapedMessageTimer = 0;
   sequenceErrorBanner.classList.add("hidden");
 
   hackingState.isHacking = true;
@@ -1738,6 +1753,7 @@ function completeHacking() {
       }
       return;
     } else {
+      detectionState.escapedMessageTimer = 0;
       hackingState.successTimer = HACK_SUCCESS_DISPLAY_SECONDS;
       hackSuccessText.textContent = "CAMERA HACKED SUCCESSFULLY";
       hackSuccessBanner.classList.remove("hidden");
@@ -1771,14 +1787,19 @@ function completeHacking() {
 function updateHacking(deltaTime) {
   if (!sequenceState.isCompleted && hackingState.successTimer > 0) {
     hackingState.successTimer = Math.max(0, hackingState.successTimer - deltaTime);
-    if (hackingState.successTimer === 0) {
+    if (hackingState.successTimer === 0 && detectionState.escapedMessageTimer <= 0) {
       hackSuccessBanner.classList.add("hidden");
     }
   }
 
   if (sequenceState.errorTimer > 0) {
     sequenceState.errorTimer = Math.max(0, sequenceState.errorTimer - deltaTime);
-    if (sequenceState.errorTimer === 0) {
+    if (
+      sequenceState.errorTimer === 0 &&
+      detectionState.caughtMessageTimer <= 0 &&
+      missionStats.laserWarningTimer <= 0 &&
+      missionStats.blockerWarningTimer <= 0
+    ) {
       sequenceErrorBanner.classList.add("hidden");
     }
   }
@@ -1801,10 +1822,140 @@ function updateHacking(deltaTime) {
 }
 
 /**
+ * Play a brief synthesized alarm tone when camera detection begins, if Web Audio is available.
+ */
+function playDetectionAlarmSound() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) {
+      return;
+    }
+
+    if (!alarmAudioContext) {
+      alarmAudioContext = new AudioCtx();
+    }
+    if (alarmAudioContext.state === "suspended") {
+      alarmAudioContext.resume().catch(() => {});
+    }
+
+    const now = alarmAudioContext.currentTime;
+    [880, 660].forEach((freq, idx) => {
+      const osc = alarmAudioContext.createOscillator();
+      const gain = alarmAudioContext.createGain();
+      osc.type = "square";
+      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+      gain.gain.setValueAtTime(0.06, now + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.12);
+      osc.connect(gain);
+      gain.connect(alarmAudioContext.destination);
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.12);
+    });
+  } catch (error) {
+    // Ignore audio errors if blocked by browser autoplay rules
+  }
+}
+
+/**
+ * Return true when the active level contains security cameras.
+ */
+function levelHasCameras() {
+  return currentLevel === 1 || currentLevel === 3 || currentLevel === 5;
+}
+
+/**
+ * Manage the 3-second escape countdown, ESCAPED! confirmation, and
+ * SECURITY CAUGHT YOU! penalty without erasing hacked cameras or saved progress.
+ */
+function updateCameraEscapeSystem(deltaTime, room) {
+  if (detectionState.escapedMessageTimer > 0 && deltaTime > 0) {
+    detectionState.escapedMessageTimer = Math.max(0, detectionState.escapedMessageTimer - deltaTime);
+    if (
+      detectionState.escapedMessageTimer === 0 &&
+      !sequenceState.isCompleted &&
+      hackingState.successTimer <= 0
+    ) {
+      hackSuccessBanner.classList.add("hidden");
+    }
+  }
+
+  if (detectionState.caughtMessageTimer > 0 && deltaTime > 0) {
+    detectionState.caughtMessageTimer = Math.max(0, detectionState.caughtMessageTimer - deltaTime);
+    if (
+      detectionState.caughtMessageTimer === 0 &&
+      sequenceState.errorTimer <= 0 &&
+      missionStats.laserWarningTimer <= 0 &&
+      missionStats.blockerWarningTimer <= 0
+    ) {
+      sequenceErrorBanner.classList.add("hidden");
+    }
+  }
+
+  const levelDone = currentLevel === 5 ? missionStats.level5ActiveRunCompleted : sequenceState.isCompleted;
+  if (!levelHasCameras() || levelDone) {
+    detectionState.isDetected = false;
+    detectionState.escapeRemaining = DETECTION_ESCAPE_SECONDS;
+    return;
+  }
+
+  const detectedNow = getActiveCameras().some((cam) => isPlayerInCameraCone(cam, player.x, player.y));
+
+  if (detectedNow) {
+    if (!detectionState.isDetected) {
+      // Fresh detection: start 3-second escape countdown and trigger alarm once
+      detectionState.isDetected = true;
+      detectionState.escapeRemaining = DETECTION_ESCAPE_SECONDS;
+      detectionState.escapedMessageTimer = 0;
+      detectionState.caughtMessageTimer = 0;
+      playDetectionAlarmSound();
+    }
+
+    if (deltaTime > 0) {
+      detectionState.escapeRemaining = Math.max(0, detectionState.escapeRemaining - deltaTime);
+    }
+
+    if (detectionState.escapeRemaining <= 0) {
+      // Countdown expired: penalize & reset player to start, preserving hacked cameras
+      missionStats.mistakes += 1;
+      cancelHacking();
+      keysPressed.clear();
+
+      player.relX = currentLevel === 5 ? 0.08 : 0.11;
+      player.relY = 0.5;
+      player.facing = 1;
+      syncPlayerToRoom(room);
+
+      detectionState.isDetected = false;
+      detectionState.escapeRemaining = DETECTION_ESCAPE_SECONDS;
+      isPlayerDetected = false;
+      getActiveCameras().forEach((cam) => {
+        cam.isDetecting = false;
+      });
+
+      hackSuccessBanner.classList.add("hidden");
+      detectionState.caughtMessageTimer = CAUGHT_BANNER_SECONDS;
+      sequenceErrorText.textContent = "SECURITY CAUGHT YOU!";
+      sequenceErrorBanner.classList.remove("hidden");
+      updateAlertUI(false);
+    }
+  } else if (detectionState.isDetected) {
+    // Player escaped all active vision cones before countdown expired
+    detectionState.isDetected = false;
+    detectionState.escapeRemaining = DETECTION_ESCAPE_SECONDS;
+    detectionState.escapedMessageTimer = ESCAPE_BANNER_SECONDS;
+    hackSuccessText.textContent = "ESCAPED!";
+    hackSuccessBanner.classList.remove("hidden");
+  }
+}
+
+/**
  * Update HUD Mission Status and alert banner based on detection or completion state.
  */
 function updateAlertUI(detected) {
   if (currentLevel === 4) {
+    if (hudEscapeStat) {
+      hudEscapeStat.classList.add("hidden");
+    }
     if (missionStats.level4ActiveRunCompleted) {
       hudStatus.textContent = "COMPLETED";
       hudStatus.classList.remove("status-detected", "status-standby");
@@ -1825,6 +1976,9 @@ function updateAlertUI(detected) {
   }
 
   if (currentLevel === 2) {
+    if (hudEscapeStat) {
+      hudEscapeStat.classList.add("hidden");
+    }
     if (missionStats.level2Completed) {
       hudStatus.textContent = "COMPLETED";
       hudStatus.classList.remove("status-detected", "status-standby");
@@ -1845,6 +1999,9 @@ function updateAlertUI(detected) {
   }
 
   if (currentLevel === 5 && missionStats.level5ActiveRunCompleted) {
+    if (hudEscapeStat) {
+      hudEscapeStat.classList.add("hidden");
+    }
     hudStatus.textContent = "COMPLETED";
     hudStatus.classList.remove("status-detected", "status-standby");
     hudStatus.classList.add("status-safe");
@@ -1854,6 +2011,9 @@ function updateAlertUI(detected) {
   }
 
   if (currentLevel === 5 && missionStats.laserWarningTimer > 0 && !detected) {
+    if (hudEscapeStat) {
+      hudEscapeStat.classList.add("hidden");
+    }
     alertBanner.classList.add("hidden");
     hudStatus.textContent = "DETECTED";
     hudStatus.classList.remove("status-safe", "status-standby");
@@ -1863,6 +2023,9 @@ function updateAlertUI(detected) {
   }
 
   if (sequenceState.isCompleted) {
+    if (hudEscapeStat) {
+      hudEscapeStat.classList.add("hidden");
+    }
     hudStatus.textContent = currentLevel === 5 ? "SAFE" : "COMPLETED";
     hudStatus.classList.remove("status-detected", "status-standby");
     hudStatus.classList.add("status-safe");
@@ -1872,12 +2035,26 @@ function updateAlertUI(detected) {
   }
 
   if (detected) {
+    const countdownValue = Math.max(0, detectionState.escapeRemaining).toFixed(1);
+    if (alertBannerText) {
+      alertBannerText.textContent = `DETECTED! ESCAPE IN ${countdownValue}s`;
+    }
+    if (hudEscapeTimer) {
+      hudEscapeTimer.textContent = `${countdownValue}s`;
+    }
+    if (hudEscapeStat) {
+      hudEscapeStat.classList.remove("hidden");
+    }
+
     hudStatus.textContent = "DETECTED";
     hudStatus.classList.remove("status-safe", "status-standby");
     hudStatus.classList.add("status-detected");
     alertBanner.classList.remove("hidden");
     canvasFrame.classList.add("detected");
   } else {
+    if (hudEscapeStat) {
+      hudEscapeStat.classList.add("hidden");
+    }
     hudStatus.textContent = "SAFE";
     hudStatus.classList.remove("status-detected", "status-standby");
     hudStatus.classList.add("status-safe");
@@ -3001,27 +3178,33 @@ function gameLoop(timestamp) {
       updateTimerHUD();
     }
     updatePlayer(deltaTime, rect.width, rect.height);
+    const room = getRoomBounds(rect.width, rect.height);
     if (currentLevel === 2) {
       updateMovingBlockers(deltaTime);
-      const room = getRoomBounds(rect.width, rect.height);
       syncBlockersToRoom(room);
       syncPlayerToRoom(room);
       checkLevel2Gameplay(room);
     } else if (currentLevel === 4) {
       updateLevel4Lasers(deltaTime);
-      const room = getRoomBounds(rect.width, rect.height);
       syncLasersToRoom(room);
       syncPlayerToRoom(room);
       checkLevel4Gameplay(room);
     } else if (currentLevel === 5) {
       updateLevel4Lasers(deltaTime);
       updateHacking(deltaTime);
-      const room = getRoomBounds(rect.width, rect.height);
+      syncCamerasToRoom(room);
       syncLasersToRoom(room);
       syncPlayerToRoom(room);
+      updateCameraEscapeSystem(deltaTime, room);
       checkLevel5Gameplay(room);
     } else if (currentLevel === 1 || currentLevel === 3) {
       updateHacking(deltaTime);
+      syncCamerasToRoom(room);
+      syncPlayerToRoom(room);
+      updateCameraEscapeSystem(deltaTime, room);
+    }
+    if (currentLevel === 2 || currentLevel === 4) {
+      updateCameraEscapeSystem(deltaTime, room);
     }
     renderCanvas(rect.width, rect.height);
   }
@@ -3050,8 +3233,15 @@ function stopGameLoop() {
   hackingState.nearbyCamera = null;
   hackingState.successTimer = 0;
   sequenceState.errorTimer = 0;
+  detectionState.isDetected = false;
+  detectionState.escapeRemaining = DETECTION_ESCAPE_SECONDS;
+  detectionState.escapedMessageTimer = 0;
+  detectionState.caughtMessageTimer = 0;
   missionStats.blockerWarningTimer = 0;
   missionStats.laserWarningTimer = 0;
+  if (hudEscapeStat) {
+    hudEscapeStat.classList.add("hidden");
+  }
   hackPrompt.classList.add("hidden");
   hackSuccessBanner.classList.add("hidden");
   sequenceErrorBanner.classList.add("hidden");
@@ -3090,6 +3280,13 @@ function resetLevelState(levelNumber = 1) {
   missionStats.level5ActiveRunCompleted = false;
   missionStats.blockerWarningTimer = 0;
   missionStats.laserWarningTimer = 0;
+  detectionState.isDetected = false;
+  detectionState.escapeRemaining = DETECTION_ESCAPE_SECONDS;
+  detectionState.escapedMessageTimer = 0;
+  detectionState.caughtMessageTimer = 0;
+  if (hudEscapeStat) {
+    hudEscapeStat.classList.add("hidden");
+  }
   hackPrompt.classList.add("hidden");
   hackSuccessBanner.classList.add("hidden");
   hackSuccessText.textContent = "CAMERA HACKED SUCCESSFULLY";
