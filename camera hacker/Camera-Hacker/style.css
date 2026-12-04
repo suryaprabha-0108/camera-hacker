@@ -462,6 +462,32 @@ body {
   color: #ff8fa3;
 }
 
+.level5-mission-info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.55rem;
+  font-size: 0.72rem;
+  color: #fde68a;
+}
+
+.l5-obj-title {
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #ffd166;
+}
+
+.l5-obj-item {
+  padding: 0.12rem 0.45rem;
+  border-radius: 5px;
+  background: rgba(255, 209, 102, 0.08);
+  border: 1px solid rgba(255, 209, 102, 0.28);
+  color: #fef3c7;
+  font-weight: 600;
+}
+
 .hud-back-btn {
   padding: 0.55rem 1.15rem;
   font-size: 0.8rem;

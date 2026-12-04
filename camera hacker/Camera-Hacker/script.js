@@ -1,8 +1,8 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 16 Script
-   Manages navigation, HUD controls, Levels 1-3,
-   and Level 4 (Laser Security) timed lasers,
-   collision detection, completion & saves.
+   G0331 Camera Hacker - Phase 17 Script
+   Manages navigation, HUD controls, Levels 1-4,
+   and Level 5 (Final Mission) facility,
+   6-camera & laser security design.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -42,6 +42,7 @@ const clueSequenceContainer = document.getElementById("clue-sequence-steps");
 const level2MissionInfo = document.getElementById("level2-mission-info");
 const level3MissionInfo = document.getElementById("level3-mission-info");
 const level4MissionInfo = document.getElementById("level4-mission-info");
+const level5MissionInfo = document.getElementById("level5-mission-info");
 const alertBanner = document.getElementById("alert-banner");
 const sequenceErrorBanner = document.getElementById("sequence-error-banner");
 const sequenceErrorText = document.getElementById("sequence-error-text");
@@ -100,6 +101,7 @@ const HACK_SUCCESS_DISPLAY_SECONDS = 2.5;
 const SEQUENCE_ERROR_DISPLAY_SECONDS = 2.8;
 const CORRECT_CAMERA_SEQUENCE = ["CAM-01", "CAM-03", "CAM-02"];
 const LEVEL3_CAMERA_SEQUENCE = ["CAM-02", "CAM-01", "CAM-04", "CAM-03", "CAM-05"];
+const LEVEL5_CAMERA_SEQUENCE = ["CAM-03", "CAM-01", "CAM-05", "CAM-02", "CAM-06", "CAM-04"];
 
 const hackingState = {
   isHacking: false,
@@ -248,10 +250,95 @@ const level3Cameras = [
   },
 ];
 
+// Level 5 security cameras (6 cameras with overlapping vision cones)
+const level5Cameras = [
+  {
+    id: "CAM-01",
+    relX: 0.14,
+    relY: 0.07,
+    angle: Math.PI * 0.26, // Down-right into upper-left corridor (overlaps CAM-02 & CAM-03)
+    fov: Math.PI / 3.1,
+    rangeRatio: 0.44,
+    x: 0,
+    y: 0,
+    range: 195,
+    isDetecting: false,
+    isHacked: false,
+  },
+  {
+    id: "CAM-02",
+    relX: 0.14,
+    relY: 0.93,
+    angle: -Math.PI * 0.24, // Up-right into lower-left hall (overlaps CAM-01)
+    fov: Math.PI / 3.1,
+    rangeRatio: 0.44,
+    x: 0,
+    y: 0,
+    range: 195,
+    isDetecting: false,
+    isHacked: false,
+  },
+  {
+    id: "CAM-03",
+    relX: 0.47,
+    relY: 0.06,
+    angle: Math.PI * 0.54, // Down-left across central vault (overlaps CAM-01 & CAM-05)
+    fov: Math.PI / 3.1,
+    rangeRatio: 0.45,
+    x: 0,
+    y: 0,
+    range: 200,
+    isDetecting: false,
+    isHacked: false,
+  },
+  {
+    id: "CAM-04",
+    relX: 0.5,
+    relY: 0.93,
+    angle: -Math.PI * 0.45, // Up-right into lower core (overlaps CAM-06)
+    fov: Math.PI / 3.1,
+    rangeRatio: 0.44,
+    x: 0,
+    y: 0,
+    range: 195,
+    isDetecting: false,
+    isHacked: false,
+  },
+  {
+    id: "CAM-05",
+    relX: 0.93,
+    relY: 0.08,
+    angle: Math.PI * 0.72, // Down-left toward right wing (overlaps CAM-03 & CAM-06)
+    fov: Math.PI / 3.1,
+    rangeRatio: 0.46,
+    x: 0,
+    y: 0,
+    range: 205,
+    isDetecting: false,
+    isHacked: false,
+  },
+  {
+    id: "CAM-06",
+    relX: 0.93,
+    relY: 0.92,
+    angle: -Math.PI * 0.7, // Up-left toward final exit approach (overlaps CAM-04 & CAM-05)
+    fov: Math.PI / 3.1,
+    rangeRatio: 0.46,
+    x: 0,
+    y: 0,
+    range: 205,
+    isDetecting: false,
+    isHacked: false,
+  },
+];
+
 /**
  * Return the camera list for the currently active level.
  */
 function getActiveCameras() {
+  if (currentLevel === 5) {
+    return level5Cameras;
+  }
   return currentLevel === 3 ? level3Cameras : securityCameras;
 }
 
@@ -259,6 +346,9 @@ function getActiveCameras() {
  * Return the target camera hacking sequence for the active level.
  */
 function getActiveSequence() {
+  if (currentLevel === 5) {
+    return LEVEL5_CAMERA_SEQUENCE;
+  }
   return currentLevel === 3 ? LEVEL3_CAMERA_SEQUENCE : CORRECT_CAMERA_SEQUENCE;
 }
 
@@ -435,6 +525,137 @@ const level4Lasers = [
   },
 ];
 
+// Level 5 Final Mission laser beams (design visuals only in Phase 17; collision in Phase 18)
+const level5Lasers = [
+  {
+    id: "LSR-01",
+    mode: "timed",
+    orientation: "vertical",
+    startRelX: 0.205,
+    startRelY: 0.42,
+    endRelX: 0.205,
+    endRelY: 0.72,
+    onDuration: 2.2,
+    offDuration: 2.0,
+    warningDuration: 0.7,
+    phaseOffset: 0.2,
+    timer: 0.2,
+    state: "active",
+    isActive: true,
+    x1: 0,
+    y1: 0,
+    x2: 0,
+    y2: 0,
+  },
+  {
+    id: "LSR-02",
+    mode: "static",
+    orientation: "horizontal",
+    startRelX: 0.205,
+    startRelY: 0.14,
+    endRelX: 0.4,
+    endRelY: 0.14,
+    onDuration: 0,
+    offDuration: 0,
+    warningDuration: 0,
+    phaseOffset: 0,
+    timer: 0,
+    state: "active",
+    isActive: true,
+    x1: 0,
+    y1: 0,
+    x2: 0,
+    y2: 0,
+  },
+  {
+    id: "LSR-03",
+    mode: "timed",
+    orientation: "vertical",
+    startRelX: 0.545,
+    startRelY: 0.015,
+    endRelX: 0.545,
+    endRelY: 0.36,
+    onDuration: 2.3,
+    offDuration: 2.1,
+    warningDuration: 0.75,
+    phaseOffset: 1.4,
+    timer: 1.4,
+    state: "active",
+    isActive: true,
+    x1: 0,
+    y1: 0,
+    x2: 0,
+    y2: 0,
+  },
+  {
+    id: "LSR-04",
+    mode: "static",
+    orientation: "horizontal",
+    startRelX: 0.545,
+    startRelY: 0.68,
+    endRelX: 0.7,
+    endRelY: 0.68,
+    onDuration: 0,
+    offDuration: 0,
+    warningDuration: 0,
+    phaseOffset: 0,
+    timer: 0,
+    state: "active",
+    isActive: true,
+    x1: 0,
+    y1: 0,
+    x2: 0,
+    y2: 0,
+  },
+  {
+    id: "LSR-05",
+    mode: "timed",
+    orientation: "vertical",
+    startRelX: 0.725,
+    startRelY: 0.44,
+    endRelX: 0.725,
+    endRelY: 0.68,
+    onDuration: 2.1,
+    offDuration: 2.1,
+    warningDuration: 0.7,
+    phaseOffset: 2.5,
+    timer: 2.5,
+    state: "inactive",
+    isActive: false,
+    x1: 0,
+    y1: 0,
+    x2: 0,
+    y2: 0,
+  },
+  {
+    id: "LSR-06",
+    mode: "timed",
+    orientation: "horizontal",
+    startRelX: 0.725,
+    startRelY: 0.28,
+    endRelX: 0.985,
+    endRelY: 0.28,
+    onDuration: 2.0,
+    offDuration: 2.2,
+    warningDuration: 0.7,
+    phaseOffset: 0.8,
+    timer: 0.8,
+    state: "active",
+    isActive: true,
+    x1: 0,
+    y1: 0,
+    x2: 0,
+    y2: 0,
+  },
+];
+
+/**
+ * Return the laser array for the currently active laser level (Level 4 or Level 5).
+ */
+function getActiveLasers() {
+  return currentLevel === 5 ? level5Lasers : level4Lasers;
+}
+
 /**
  * Calculate responsive security room dimensions inside the canvas.
  */
@@ -518,7 +739,9 @@ function drawFloorGrid(room) {
         ? "rgba(180, 110, 255, 0.18)"
         : currentLevel === 4
           ? "rgba(255, 77, 109, 0.18)"
-          : "rgba(0, 240, 255, 0.16)";
+          : currentLevel === 5
+            ? "rgba(255, 209, 102, 0.18)"
+            : "rgba(0, 240, 255, 0.16)";
   ctx.font = `700 ${Math.max(12, Math.min(22, innerW * 0.024))}px "Segoe UI", sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -529,7 +752,9 @@ function drawFloorGrid(room) {
         ? "SECTOR 03 // MULTIPLE CAMERAS"
         : currentLevel === 4
           ? "SECTOR 04 // LASER SECURITY"
-          : "SECTOR 01 // TRAINING ROOM";
+          : currentLevel === 5
+            ? "SECTOR 05 // FINAL MISSION"
+            : "SECTOR 01 // TRAINING ROOM";
   ctx.fillText(sectorText, innerX + innerW / 2, innerY + innerH / 2);
 
   ctx.restore();
@@ -614,6 +839,17 @@ function getInteriorWalls(room) {
     ];
   }
 
+  if (currentLevel === 5) {
+    return [
+      { x: innerX + innerW * 0.2, y: innerY + innerH * 0.14, width: thick, height: innerH * 0.28 },
+      { x: innerX + innerW * 0.18, y: innerY + innerH * 0.72, width: innerW * 0.2, height: thick },
+      { x: innerX + innerW * 0.4, y: innerY + innerH * 0.28, width: innerW * 0.14, height: thick },
+      { x: innerX + innerW * 0.54, y: innerY + innerH * 0.36, width: thick, height: innerH * 0.3 },
+      { x: innerX + innerW * 0.72, y: innerY + innerH * 0.16, width: thick, height: innerH * 0.28 },
+      { x: innerX + innerW * 0.7, y: innerY + innerH * 0.68, width: innerW * 0.16, height: thick },
+    ];
+  }
+
   return [
     { x: innerX + innerW * 0.25, y: innerY + innerH * 0.2, width: thick, height: innerH * 0.35 },
     { x: innerX + innerW * 0.68, y: innerY + innerH * 0.45, width: thick, height: innerH * 0.35 },
@@ -633,7 +869,9 @@ function drawRoomWalls(room) {
         ? "#38bdf8"
         : currentLevel === 4
           ? "#00d9ff"
-          : "#00f0ff";
+          : currentLevel === 5
+            ? "#ffd166"
+            : "#00f0ff";
   const innerBorder =
     currentLevel === 2
       ? "#ff8c42"
@@ -641,7 +879,9 @@ function drawRoomWalls(room) {
         ? "#c084fc"
         : currentLevel === 4
           ? "#ff4d6d"
-          : "#00ff9d";
+          : currentLevel === 5
+            ? "#38bdf8"
+            : "#00ff9d";
 
   ctx.save();
   ctx.shadowColor =
@@ -651,7 +891,9 @@ function drawRoomWalls(room) {
         ? "rgba(56, 189, 248, 0.52)"
         : currentLevel === 4
           ? "rgba(0, 217, 255, 0.5)"
-          : "rgba(0, 240, 255, 0.5)";
+          : currentLevel === 5
+            ? "rgba(255, 209, 102, 0.5)"
+            : "rgba(0, 240, 255, 0.5)";
   ctx.shadowBlur = 12;
 
   // Outer perimeter walls (Top, Bottom, Left, Right)
@@ -668,7 +910,9 @@ function drawRoomWalls(room) {
         ? "rgba(192, 132, 252, 0.42)"
         : currentLevel === 4
           ? "rgba(255, 77, 109, 0.45)"
-          : "rgba(0, 255, 157, 0.4)";
+          : currentLevel === 5
+            ? "rgba(56, 189, 248, 0.42)"
+            : "rgba(0, 255, 157, 0.4)";
   const interiorWalls = getInteriorWalls(room);
   interiorWalls.forEach((wall) => {
     drawWallBlock(wall.x, wall.y, wall.width, wall.height, innerBorder);
@@ -683,7 +927,9 @@ function drawRoomWalls(room) {
         ? "#c084fc"
         : currentLevel === 4
           ? "#ff4d6d"
-          : "#00ff9d";
+          : currentLevel === 5
+            ? "#ffd166"
+            : "#00ff9d";
   ctx.fillRect(x - 2, y - 2, cornerSize, cornerSize);
   ctx.fillRect(x + width - cornerSize + 2, y - 2, cornerSize, cornerSize);
   ctx.fillRect(x - 2, y + height - cornerSize + 2, cornerSize, cornerSize);
@@ -1510,6 +1756,15 @@ function updateHacking(deltaTime) {
  * Update HUD Mission Status and alert banner based on detection or completion state.
  */
 function updateAlertUI(detected) {
+  if (currentLevel === 5) {
+    hudStatus.textContent = "SAFE";
+    hudStatus.classList.remove("status-detected", "status-standby");
+    hudStatus.classList.add("status-safe");
+    alertBanner.classList.add("hidden");
+    canvasFrame.classList.remove("detected");
+    return;
+  }
+
   if (currentLevel === 4) {
     if (missionStats.level4ActiveRunCompleted) {
       hudStatus.textContent = "COMPLETED";
@@ -2065,7 +2320,7 @@ function syncLasersToRoom(room) {
   const innerW = room.width - room.wallThickness * 2;
   const innerH = room.height - room.wallThickness * 2;
 
-  level4Lasers.forEach((laser) => {
+  getActiveLasers().forEach((laser) => {
     laser.x1 = innerX + innerW * laser.startRelX;
     laser.y1 = innerY + innerH * laser.startRelY;
     laser.x2 = innerX + innerW * laser.endRelX;
@@ -2074,13 +2329,15 @@ function syncLasersToRoom(room) {
 }
 
 /**
- * Draw Level 4 start pad, exit pad, security consoles, and futuristic hazard details.
+ * Draw start pad, exit pad, security consoles, and futuristic hazard details
+ * for Level 4 and Level 5.
  */
 function drawLevel4SecurityEnvironment(room) {
   const innerX = room.x + room.wallThickness;
   const innerY = room.y + room.wallThickness;
   const innerW = room.width - room.wallThickness * 2;
   const innerH = room.height - room.wallThickness * 2;
+  const isFinalMission = currentLevel === 5;
 
   ctx.save();
 
@@ -2103,34 +2360,41 @@ function drawLevel4SecurityEnvironment(room) {
   ctx.textBaseline = "middle";
   ctx.fillText("START", startPadX + startPadW / 2, startPadY + startPadH - 12);
 
-  // 2. Visible EXIT goal pad on right side
+  // 2. Visible EXIT / FINAL goal pad on right side
   const exit = getLevel2ExitZone(room);
-  ctx.shadowColor = "rgba(0, 240, 255, 0.65)";
+  const exitColor = isFinalMission ? "#ffd166" : "#00f0ff";
+  ctx.shadowColor = isFinalMission ? "rgba(255, 209, 102, 0.7)" : "rgba(0, 240, 255, 0.65)";
   ctx.shadowBlur = 12;
-  ctx.fillStyle = "rgba(0, 240, 255, 0.16)";
+  ctx.fillStyle = isFinalMission ? "rgba(255, 209, 102, 0.18)" : "rgba(0, 240, 255, 0.16)";
   traceRoundedRect(exit.x, exit.y, exit.width, exit.height, 6);
   ctx.fill();
 
-  ctx.strokeStyle = "#00f0ff";
+  ctx.strokeStyle = exitColor;
   ctx.lineWidth = 2;
   ctx.stroke();
 
   ctx.shadowBlur = 0;
-  ctx.fillStyle = "#00f0ff";
-  ctx.font = '800 10px "Segoe UI", sans-serif';
-  ctx.fillText("EXIT", exit.x + exit.width / 2, exit.y + exit.height / 2 - 7);
-  ctx.fillText(">>>", exit.x + exit.width / 2, exit.y + exit.height / 2 + 7);
+  ctx.fillStyle = exitColor;
+  ctx.font = '800 9px "Segoe UI", sans-serif';
+  ctx.fillText(isFinalMission ? "FINAL" : "EXIT", exit.x + exit.width / 2, exit.y + exit.height / 2 - 7);
+  ctx.fillText(isFinalMission ? "EXIT" : ">>>", exit.x + exit.width / 2, exit.y + exit.height / 2 + 7);
 
   // 3. Futuristic wall-mounted security control panels
-  const panels = [
-    { x: innerX + innerW * 0.06, y: innerY + 6, w: 54, h: 14, label: "SEC-A" },
-    { x: innerX + innerW * 0.34, y: innerY + innerH - 20, w: 62, h: 14, label: "GRID-CTL" },
-    { x: innerX + innerW * 0.84, y: innerY + innerH - 20, w: 54, h: 14, label: "SEC-B" },
-  ];
+  const panels = isFinalMission
+    ? [
+        { x: innerX + innerW * 0.25, y: innerY + 6, w: 60, h: 14, label: "VAULT-A" },
+        { x: innerX + innerW * 0.36, y: innerY + innerH - 20, w: 66, h: 14, label: "CORE-CTL" },
+        { x: innerX + innerW * 0.62, y: innerY + innerH - 20, w: 60, h: 14, label: "VAULT-B" },
+      ]
+    : [
+        { x: innerX + innerW * 0.06, y: innerY + 6, w: 54, h: 14, label: "SEC-A" },
+        { x: innerX + innerW * 0.34, y: innerY + innerH - 20, w: 62, h: 14, label: "GRID-CTL" },
+        { x: innerX + innerW * 0.84, y: innerY + innerH - 20, w: 54, h: 14, label: "SEC-B" },
+      ];
 
   panels.forEach((panel) => {
     ctx.fillStyle = "#0d1b2e";
-    ctx.strokeStyle = "#38bdf8";
+    ctx.strokeStyle = isFinalMission ? "#ffd166" : "#38bdf8";
     ctx.lineWidth = 1.25;
     traceRoundedRect(panel.x, panel.y, panel.w, panel.h, 3);
     ctx.fill();
@@ -2142,7 +2406,7 @@ function drawLevel4SecurityEnvironment(room) {
     ctx.fillStyle = "#00ff9d";
     ctx.fillRect(panel.x + 12, panel.y + 4, 4, 4);
 
-    ctx.fillStyle = "#93c5fd";
+    ctx.fillStyle = isFinalMission ? "#fde68a" : "#93c5fd";
     ctx.font = '700 8px "Segoe UI", sans-serif';
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
@@ -2150,7 +2414,7 @@ function drawLevel4SecurityEnvironment(room) {
   });
 
   // 4. Subtle hazard stripe strip along floor center corridor
-  ctx.fillStyle = "rgba(255, 77, 109, 0.14)";
+  ctx.fillStyle = isFinalMission ? "rgba(255, 209, 102, 0.16)" : "rgba(255, 77, 109, 0.14)";
   const stripeW = 14;
   for (let sx = innerX + innerW * 0.36; sx < innerX + innerW * 0.48; sx += stripeW * 1.8) {
     ctx.fillRect(sx, innerY + innerH * 0.49, stripeW, 4);
@@ -2163,7 +2427,7 @@ function drawLevel4SecurityEnvironment(room) {
  * Advance timed laser ON/OFF/warning states and clear expired contact warnings.
  */
 function updateLevel4Lasers(deltaTime) {
-  if (missionStats.laserWarningTimer > 0 && deltaTime > 0) {
+  if (currentLevel === 4 && missionStats.laserWarningTimer > 0 && deltaTime > 0) {
     missionStats.laserWarningTimer = Math.max(0, missionStats.laserWarningTimer - deltaTime);
     if (missionStats.laserWarningTimer === 0 && !missionStats.level4ActiveRunCompleted) {
       sequenceErrorBanner.classList.add("hidden");
@@ -2174,7 +2438,7 @@ function updateLevel4Lasers(deltaTime) {
     }
   }
 
-  level4Lasers.forEach((laser) => {
+  getActiveLasers().forEach((laser) => {
     if (laser.mode !== "timed") {
       laser.state = "active";
       laser.isActive = true;
@@ -2261,7 +2525,7 @@ function checkLevel4Gameplay(room) {
  * Draw active, warning, and inactive Level 4 laser beams with distinct visuals.
  */
 function drawLevel4Lasers() {
-  level4Lasers.forEach((laser) => {
+  getActiveLasers().forEach((laser) => {
     const { x1, y1, x2, y2, id, orientation, state, timer } = laser;
     const isActive = state === "active";
     const isWarning = state === "warning";
@@ -2386,6 +2650,9 @@ function configureLevelHUD() {
     if (level4MissionInfo) {
       level4MissionInfo.classList.add("hidden");
     }
+    if (level5MissionInfo) {
+      level5MissionInfo.classList.add("hidden");
+    }
 
     hudObjectives.textContent = missionStats.level2Completed ? "Exit Reached" : "Reach EXIT";
     hudStatus.textContent = missionStats.level2Completed ? "COMPLETED" : "SAFE";
@@ -2410,6 +2677,9 @@ function configureLevelHUD() {
     if (level4MissionInfo) {
       level4MissionInfo.classList.add("hidden");
     }
+    if (level5MissionInfo) {
+      level5MissionInfo.classList.add("hidden");
+    }
   } else if (currentLevel === 4) {
     hudLevel.textContent = "Level 04: Laser Security";
     hudStatActive.classList.add("hidden");
@@ -2432,8 +2702,41 @@ function configureLevelHUD() {
     if (level4MissionInfo) {
       level4MissionInfo.classList.remove("hidden");
     }
+    if (level5MissionInfo) {
+      level5MissionInfo.classList.add("hidden");
+    }
 
     hudObjectives.textContent = "Navigate Safely";
+    hudStatus.textContent = "SAFE";
+    hudStatus.classList.remove("status-detected", "status-standby");
+    hudStatus.classList.add("status-safe");
+  } else if (currentLevel === 5) {
+    hudLevel.textContent = "Level 05: Final Mission";
+    hudStatActive.classList.remove("hidden");
+    hudStatHacked.classList.remove("hidden");
+    hudStatSequence.classList.remove("hidden");
+    hudStatBlockers.classList.add("hidden");
+    if (hudStatLasers) {
+      hudStatLasers.classList.remove("hidden");
+    }
+    if (hudLasers) {
+      hudLasers.textContent = String(level5Lasers.length);
+    }
+
+    clueLabel.classList.remove("hidden");
+    clueSequenceContainer.classList.remove("hidden");
+    level2MissionInfo.classList.add("hidden");
+    if (level3MissionInfo) {
+      level3MissionInfo.classList.add("hidden");
+    }
+    if (level4MissionInfo) {
+      level4MissionInfo.classList.add("hidden");
+    }
+    if (level5MissionInfo) {
+      level5MissionInfo.classList.remove("hidden");
+    }
+
+    hudObjectives.textContent = "Final Mission";
     hudStatus.textContent = "SAFE";
     hudStatus.classList.remove("status-detected", "status-standby");
     hudStatus.classList.add("status-safe");
@@ -2455,6 +2758,9 @@ function configureLevelHUD() {
     }
     if (level4MissionInfo) {
       level4MissionInfo.classList.add("hidden");
+    }
+    if (level5MissionInfo) {
+      level5MissionInfo.classList.add("hidden");
     }
   }
 }
@@ -2495,6 +2801,20 @@ function renderCanvas(width, height) {
     drawRoomWalls(room);
     drawLevel4Lasers();
     drawPlayer(room);
+    return;
+  }
+
+  if (currentLevel === 5) {
+    syncCamerasToRoom(room);
+    syncLasersToRoom(room);
+    syncPlayerToRoom(room);
+    hackPrompt.classList.add("hidden");
+    drawLevel4SecurityEnvironment(room);
+    drawCameraVisionCones(room);
+    drawRoomWalls(room);
+    drawLevel4Lasers();
+    drawPlayer(room);
+    drawSecurityCameras();
     return;
   }
 
@@ -2567,6 +2887,8 @@ function gameLoop(timestamp) {
       syncLasersToRoom(room);
       syncPlayerToRoom(room);
       checkLevel4Gameplay(room);
+    } else if (currentLevel === 5) {
+      updateLevel4Lasers(deltaTime);
     } else if (currentLevel === 1 || currentLevel === 3) {
       updateHacking(deltaTime);
     }
@@ -2603,7 +2925,7 @@ function stopGameLoop() {
   hackSuccessBanner.classList.add("hidden");
   sequenceErrorBanner.classList.add("hidden");
   isPlayerDetected = false;
-  [...securityCameras, ...level3Cameras].forEach((cam) => {
+  [...securityCameras, ...level3Cameras, ...level5Cameras].forEach((cam) => {
     cam.isDetecting = false;
   });
   updateAlertUI(false);
@@ -2619,7 +2941,7 @@ function stopGameLoop() {
  */
 function resetLevelState(levelNumber = 1) {
   currentLevel = levelNumber;
-  player.relX = 0.11;
+  player.relX = levelNumber === 5 ? 0.08 : 0.11;
   player.relY = 0.5;
   player.facing = 1;
   isPlayerDetected = false;
@@ -2641,7 +2963,7 @@ function resetLevelState(levelNumber = 1) {
   hackSuccessText.textContent = "CAMERA HACKED SUCCESSFULLY";
   sequenceErrorText.textContent = "WRONG SEQUENCE! TRY AGAIN";
   sequenceErrorBanner.classList.add("hidden");
-  [...securityCameras, ...level3Cameras].forEach((cam) => {
+  [...securityCameras, ...level3Cameras, ...level5Cameras].forEach((cam) => {
     cam.isDetecting = false;
     cam.isHacked = false;
   });
@@ -2654,8 +2976,8 @@ function resetLevelState(levelNumber = 1) {
   movingBlockers[2].progress = 0.85;
   movingBlockers[2].direction = -1;
 
-  // Reset Level 4 timed lasers cleanly
-  level4Lasers.forEach((laser) => {
+  // Reset Level 4 & Level 5 timed lasers cleanly
+  [...level4Lasers, ...level5Lasers].forEach((laser) => {
     laser.timer = laser.phaseOffset || 0;
   });
   updateLevel4Lasers(0);
@@ -2756,6 +3078,8 @@ function handleLevelSelect(event) {
     startLevel(3);
   } else if (card.dataset.level === "4" && missionStats.level4Unlocked) {
     startLevel(4);
+  } else if (card.dataset.level === "5" && missionStats.level5Unlocked) {
+    startLevel(5);
   }
 }
 
@@ -2777,9 +3101,7 @@ function handleNextLevel() {
   } else if (currentLevel === 3) {
     startLevel(4);
   } else if (currentLevel === 4) {
-    navigationHistory.length = 0;
-    navigationHistory.push("title-screen", "level-select-screen");
-    showScreen("level-select-screen");
+    startLevel(5);
   }
 }
 
