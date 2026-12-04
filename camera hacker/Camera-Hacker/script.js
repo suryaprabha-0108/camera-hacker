@@ -1,8 +1,8 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 13 Script
+   G0331 Camera Hacker - Phase 14 Script
    Manages navigation, HUD controls, Level 1,
    Level 2 (Moving Blockers), and Level 3
-   (Multiple Cameras) room & 5-camera setup.
+   (Multiple Cameras) hacking gameplay & saves.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -123,7 +123,9 @@ const missionStats = {
   score: 0,
   level2Unlocked: false,
   level3Unlocked: false,
+  level4Unlocked: false,
   level2Completed: false,
+  level3Completed: false,
   blockerWarningTimer: 0,
 };
 
@@ -925,15 +927,17 @@ function setLevelCardUnlocked(levelNumber, isUnlocked) {
 }
 
 /**
- * Apply unlocked states to Levels 2 and 3 while keeping Levels 4-5 locked.
+ * Apply unlocked states to Levels 2-4 while keeping Level 5 locked.
  */
 function updateLevelSelectionUI() {
   setLevelCardUnlocked(2, missionStats.level2Unlocked);
   setLevelCardUnlocked(3, missionStats.level3Unlocked);
+  setLevelCardUnlocked(4, missionStats.level4Unlocked);
+  setLevelCardUnlocked(5, false);
 }
 
 /**
- * Save level unlock progress to localStorage.
+ * Save level unlock and completion progress to localStorage.
  */
 function saveProgress() {
   try {
@@ -942,6 +946,8 @@ function saveProgress() {
       JSON.stringify({
         level2Unlocked: missionStats.level2Unlocked,
         level3Unlocked: missionStats.level3Unlocked,
+        level4Unlocked: missionStats.level4Unlocked,
+        level3Completed: missionStats.level3Completed,
       })
     );
   } catch (error) {
@@ -959,10 +965,14 @@ function loadProgress() {
       const parsed = JSON.parse(raw);
       missionStats.level2Unlocked = Boolean(parsed && parsed.level2Unlocked);
       missionStats.level3Unlocked = Boolean(parsed && parsed.level3Unlocked);
+      missionStats.level4Unlocked = Boolean(parsed && parsed.level4Unlocked);
+      missionStats.level3Completed = Boolean(parsed && parsed.level3Completed);
     }
   } catch (error) {
     missionStats.level2Unlocked = false;
     missionStats.level3Unlocked = false;
+    missionStats.level4Unlocked = false;
+    missionStats.level3Completed = false;
   }
 
   updateLevelSelectionUI();
@@ -982,6 +992,15 @@ function unlockLevelTwo() {
  */
 function unlockLevelThree() {
   missionStats.level3Unlocked = true;
+  saveProgress();
+  updateLevelSelectionUI();
+}
+
+/**
+ * Unlock Level 4 after Level 3 completion and persist progress in localStorage.
+ */
+function unlockLevelFour() {
+  missionStats.level4Unlocked = true;
   saveProgress();
   updateLevelSelectionUI();
 }
@@ -1059,6 +1078,35 @@ function completeLevelTwo() {
     thirdLabel: "Blockers Avoided",
     thirdValue: `${movingBlockers.length} / ${movingBlockers.length}`,
     replayLabel: "Replay Level 2",
+    nextLabel: "Next Level",
+  });
+}
+
+/**
+ * Complete Level 3 once all 5 cameras are hacked in the exact required order.
+ */
+function completeLevelThree() {
+  const allCamerasHacked = level3Cameras.every((cam) => cam.isHacked);
+  if (!sequenceState.isCompleted || !allCamerasHacked) {
+    return;
+  }
+
+  missionStats.level3Completed = true;
+  missionStats.score = calculateMissionScore();
+  updateTimerHUD();
+  updateCameraCountsHUD();
+  updateSequenceHUD();
+  updateAlertUI(false);
+
+  unlockLevelFour();
+  showVictoryScreen({
+    tag: "MULTIPLE CAMERAS // MISSION COMPLETE",
+    title: "LEVEL 3 COMPLETED!",
+    message:
+      "All 5 security cameras were hacked in the exact required sequence. Level 4: Laser Security is now unlocked.",
+    thirdLabel: "Cameras Hacked",
+    thirdValue: `${level3Cameras.length} / ${level3Cameras.length}`,
+    replayLabel: "Replay Level 3",
     nextLabel: "Next Level",
   });
 }
@@ -1151,7 +1199,9 @@ function completeHacking() {
     return;
   }
 
-  const expectedCameraId = CORRECT_CAMERA_SEQUENCE[sequenceState.currentIndex];
+  const activeSequence = getActiveSequence();
+  const activeCameras = getActiveCameras();
+  const expectedCameraId = activeSequence[sequenceState.currentIndex];
 
   if (target.id === expectedCameraId) {
     // Correct camera hacked: disable it and advance the sequence
@@ -1159,7 +1209,7 @@ function completeHacking() {
     target.isDetecting = false;
     sequenceState.currentIndex += 1;
 
-    if (sequenceState.currentIndex >= CORRECT_CAMERA_SEQUENCE.length && securityCameras.every((cam) => cam.isHacked)) {
+    if (sequenceState.currentIndex >= activeSequence.length && activeCameras.every((cam) => cam.isHacked)) {
       sequenceState.isCompleted = true;
       hackingState.successTimer = 0;
       hackSuccessText.textContent = "SEQUENCE COMPLETED!";
@@ -1169,7 +1219,11 @@ function completeHacking() {
       updateSequenceHUD();
       updateCameraDetection();
       updateNearbyHackPrompt();
-      completeLevelOne();
+      if (currentLevel === 3) {
+        completeLevelThree();
+      } else {
+        completeLevelOne();
+      }
       return;
     } else {
       hackingState.successTimer = HACK_SUCCESS_DISPLAY_SECONDS;
@@ -1181,7 +1235,7 @@ function completeHacking() {
     missionStats.mistakes += 1;
     sequenceState.currentIndex = 0;
     sequenceState.isCompleted = false;
-    securityCameras.forEach((cam) => {
+    activeCameras.forEach((cam) => {
       cam.isHacked = false;
       cam.isDetecting = false;
     });
@@ -1845,7 +1899,7 @@ function renderCanvas(width, height) {
 
   syncCamerasToRoom(room);
   syncPlayerToRoom(room);
-  if (currentLevel === 1) {
+  if (currentLevel === 1 || currentLevel === 3) {
     updateNearbyHackPrompt();
   } else {
     hackPrompt.classList.add("hidden");
@@ -1856,7 +1910,7 @@ function renderCanvas(width, height) {
   drawRoomWalls(room);
   drawPlayer(room);
   drawSecurityCameras();
-  if (currentLevel === 1) {
+  if (currentLevel === 1 || currentLevel === 3) {
     drawHackingEffects();
   }
 }
@@ -1888,7 +1942,7 @@ function gameLoop(timestamp) {
 
   if (rect.width > 0 && rect.height > 0) {
     const levelDone =
-      currentLevel === 1
+      currentLevel === 1 || currentLevel === 3
         ? sequenceState.isCompleted
         : currentLevel === 2
           ? missionStats.level2Completed
@@ -1904,7 +1958,7 @@ function gameLoop(timestamp) {
       syncBlockersToRoom(room);
       syncPlayerToRoom(room);
       checkLevel2Gameplay(room);
-    } else if (currentLevel === 1) {
+    } else if (currentLevel === 1 || currentLevel === 3) {
       updateHacking(deltaTime);
     }
     renderCanvas(rect.width, rect.height);
@@ -2100,6 +2154,10 @@ function handleNextLevel() {
     startLevel(2);
   } else if (currentLevel === 2) {
     startLevel(3);
+  } else if (currentLevel === 3) {
+    navigationHistory.length = 0;
+    navigationHistory.push("title-screen", "level-select-screen");
+    showScreen("level-select-screen");
   }
 }
 
@@ -2132,7 +2190,7 @@ function handleKeyDown(event) {
     return;
   }
 
-  if (isGameScreenActive && currentLevel === 1 && (key === "e" || code === "keye")) {
+  if (isGameScreenActive && (currentLevel === 1 || currentLevel === 3) && (key === "e" || code === "keye")) {
     event.preventDefault();
     if (event.repeat || hackingState.isHacking) {
       return;
