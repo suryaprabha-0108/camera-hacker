@@ -1,7 +1,7 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 21 Script
-   Manages navigation, HUD controls, Levels 1-5,
-   and Player Health, Lives & Game Over System.
+   G0331 Camera Hacker - Phase 22 Script
+   Manages navigation, HUD controls, balanced
+   Levels 1-5, Health/Escape & Progress Saves.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -168,18 +168,18 @@ const missionStats = {
   laserWarningTimer: 0,
 };
 
-// Security cameras placed inside the Training Room
+// Security cameras placed inside the Training Room (Level 1: beginner-friendly spacing & range)
 const securityCameras = [
   {
     id: "CAM-01",
     relX: 0.14,
     relY: 0.06,
     angle: Math.PI * 0.25, // Facing down-right
-    fov: Math.PI / 3.4, // ~53 degree vision cone
-    rangeRatio: 0.34,
+    fov: Math.PI / 3.8, // ~47 degree vision cone
+    rangeRatio: 0.3,
     x: 0,
     y: 0,
-    range: 140,
+    range: 130,
     isDetecting: false,
     isHacked: false,
   },
@@ -188,11 +188,11 @@ const securityCameras = [
     relX: 0.94,
     relY: 0.07,
     angle: Math.PI * 0.76, // Facing down-left
-    fov: Math.PI / 3.4,
-    rangeRatio: 0.36,
+    fov: Math.PI / 3.8,
+    rangeRatio: 0.32,
     x: 0,
     y: 0,
-    range: 150,
+    range: 138,
     isDetecting: false,
     isHacked: false,
   },
@@ -201,28 +201,28 @@ const securityCameras = [
     relX: 0.93,
     relY: 0.92,
     angle: -Math.PI * 0.76, // Facing up-left
-    fov: Math.PI / 3.4,
-    rangeRatio: 0.36,
+    fov: Math.PI / 3.8,
+    rangeRatio: 0.32,
     x: 0,
     y: 0,
-    range: 150,
+    range: 138,
     isDetecting: false,
     isHacked: false,
   },
 ];
 
-// Level 3 security cameras (5 cameras with overlapping vision cones)
+// Level 3 security cameras (5 balanced cameras with overlapping cones & safe approach lanes)
 const level3Cameras = [
   {
     id: "CAM-01",
     relX: 0.15,
     relY: 0.06,
     angle: Math.PI * 0.28, // Down-right (overlaps CAM-02 & CAM-03)
-    fov: Math.PI / 3.1,
-    rangeRatio: 0.46,
+    fov: Math.PI / 3.3,
+    rangeRatio: 0.4,
     x: 0,
     y: 0,
-    range: 200,
+    range: 180,
     isDetecting: false,
     isHacked: false,
   },
@@ -231,11 +231,11 @@ const level3Cameras = [
     relX: 0.16,
     relY: 0.93,
     angle: -Math.PI * 0.28, // Up-right (overlaps CAM-01)
-    fov: Math.PI / 3.1,
-    rangeRatio: 0.46,
+    fov: Math.PI / 3.3,
+    rangeRatio: 0.4,
     x: 0,
     y: 0,
-    range: 200,
+    range: 180,
     isDetecting: false,
     isHacked: false,
   },
@@ -243,12 +243,12 @@ const level3Cameras = [
     id: "CAM-03",
     relX: 0.54,
     relY: 0.06,
-    angle: Math.PI * 0.52, // Straight down-left into central hub (overlaps CAM-01 & CAM-04)
-    fov: Math.PI / 3.1,
-    rangeRatio: 0.45,
+    angle: Math.PI * 0.52, // Downward into central hub (overlaps CAM-01 & CAM-04)
+    fov: Math.PI / 3.3,
+    rangeRatio: 0.4,
     x: 0,
     y: 0,
-    range: 200,
+    range: 180,
     isDetecting: false,
     isHacked: false,
   },
@@ -257,11 +257,11 @@ const level3Cameras = [
     relX: 0.93,
     relY: 0.08,
     angle: Math.PI * 0.68, // Down-left (overlaps CAM-03 & CAM-05)
-    fov: Math.PI / 3.1,
-    rangeRatio: 0.48,
+    fov: Math.PI / 3.3,
+    rangeRatio: 0.42,
     x: 0,
     y: 0,
-    range: 210,
+    range: 190,
     isDetecting: false,
     isHacked: false,
   },
@@ -270,28 +270,28 @@ const level3Cameras = [
     relX: 0.93,
     relY: 0.92,
     angle: -Math.PI * 0.68, // Up-left (overlaps CAM-04)
-    fov: Math.PI / 3.1,
-    rangeRatio: 0.48,
+    fov: Math.PI / 3.3,
+    rangeRatio: 0.42,
     x: 0,
     y: 0,
-    range: 210,
+    range: 190,
     isDetecting: false,
     isHacked: false,
   },
 ];
 
-// Level 5 security cameras (6 cameras with overlapping vision cones)
+// Level 5 security cameras (6 challenging cameras with overlapping cones & hackable blind spots)
 const level5Cameras = [
   {
     id: "CAM-01",
     relX: 0.14,
     relY: 0.07,
     angle: Math.PI * 0.26, // Down-right into upper-left corridor (overlaps CAM-02 & CAM-03)
-    fov: Math.PI / 3.1,
-    rangeRatio: 0.44,
+    fov: Math.PI / 3.2,
+    rangeRatio: 0.42,
     x: 0,
     y: 0,
-    range: 195,
+    range: 188,
     isDetecting: false,
     isHacked: false,
   },
@@ -300,11 +300,11 @@ const level5Cameras = [
     relX: 0.14,
     relY: 0.93,
     angle: -Math.PI * 0.24, // Up-right into lower-left hall (overlaps CAM-01)
-    fov: Math.PI / 3.1,
-    rangeRatio: 0.44,
+    fov: Math.PI / 3.2,
+    rangeRatio: 0.42,
     x: 0,
     y: 0,
-    range: 195,
+    range: 188,
     isDetecting: false,
     isHacked: false,
   },
@@ -313,11 +313,11 @@ const level5Cameras = [
     relX: 0.47,
     relY: 0.06,
     angle: Math.PI * 0.54, // Down-left across central vault (overlaps CAM-01 & CAM-05)
-    fov: Math.PI / 3.1,
-    rangeRatio: 0.45,
+    fov: Math.PI / 3.2,
+    rangeRatio: 0.43,
     x: 0,
     y: 0,
-    range: 200,
+    range: 192,
     isDetecting: false,
     isHacked: false,
   },
@@ -326,11 +326,11 @@ const level5Cameras = [
     relX: 0.5,
     relY: 0.93,
     angle: -Math.PI * 0.45, // Up-right into lower core (overlaps CAM-06)
-    fov: Math.PI / 3.1,
-    rangeRatio: 0.44,
+    fov: Math.PI / 3.2,
+    rangeRatio: 0.42,
     x: 0,
     y: 0,
-    range: 195,
+    range: 188,
     isDetecting: false,
     isHacked: false,
   },
@@ -339,11 +339,11 @@ const level5Cameras = [
     relX: 0.93,
     relY: 0.08,
     angle: Math.PI * 0.72, // Down-left toward right wing (overlaps CAM-03 & CAM-06)
-    fov: Math.PI / 3.1,
-    rangeRatio: 0.46,
+    fov: Math.PI / 3.2,
+    rangeRatio: 0.44,
     x: 0,
     y: 0,
-    range: 205,
+    range: 196,
     isDetecting: false,
     isHacked: false,
   },
@@ -352,11 +352,11 @@ const level5Cameras = [
     relX: 0.93,
     relY: 0.92,
     angle: -Math.PI * 0.7, // Up-left toward final exit approach (overlaps CAM-04 & CAM-05)
-    fov: Math.PI / 3.1,
-    rangeRatio: 0.46,
+    fov: Math.PI / 3.2,
+    rangeRatio: 0.44,
     x: 0,
     y: 0,
-    range: 205,
+    range: 196,
     isDetecting: false,
     isHacked: false,
   },
@@ -382,7 +382,7 @@ function getActiveSequence() {
   return currentLevel === 3 ? LEVEL3_CAMERA_SEQUENCE : CORRECT_CAMERA_SEQUENCE;
 }
 
-// Level 2 moving security blockers (collision & damage come in future phases)
+// Level 2 moving security blockers (balanced patrol speeds with clear timing windows)
 const movingBlockers = [
   {
     id: "BLK-01",
@@ -392,7 +392,7 @@ const movingBlockers = [
     endRelY: 0.62,
     progress: 0.1,
     direction: 1,
-    speed: 0.45, // path cycles per second
+    speed: 0.38, // path cycles per second
     x: 0,
     y: 0,
     width: 34,
@@ -407,7 +407,7 @@ const movingBlockers = [
     endRelY: 0.2,
     progress: 0.5,
     direction: -1,
-    speed: 0.58,
+    speed: 0.46,
     x: 0,
     y: 0,
     width: 34,
@@ -422,7 +422,7 @@ const movingBlockers = [
     endRelY: 0.82,
     progress: 0.85,
     direction: -1,
-    speed: 0.36,
+    speed: 0.34,
     x: 0,
     y: 0,
     width: 34,
@@ -431,7 +431,7 @@ const movingBlockers = [
   },
 ];
 
-// Level 4 laser beams (mix of static and timed beams for Phase 16 gameplay)
+// Level 4 laser beams (balanced static & timed beams with generous crossing windows)
 const level4Lasers = [
   {
     id: "LSR-01",
@@ -441,9 +441,9 @@ const level4Lasers = [
     startRelY: 0.015,
     endRelX: 0.22,
     endRelY: 0.24,
-    onDuration: 2.2,
-    offDuration: 2.0,
-    warningDuration: 0.7,
+    onDuration: 2.0,
+    offDuration: 2.3,
+    warningDuration: 0.75,
     phaseOffset: 0.0,
     timer: 0.0,
     state: "active", // "active" | "inactive" | "warning"
@@ -481,8 +481,8 @@ const level4Lasers = [
     startRelY: 0.015,
     endRelX: 0.505,
     endRelY: 0.32,
-    onDuration: 2.4,
-    offDuration: 2.2,
+    onDuration: 2.1,
+    offDuration: 2.4,
     warningDuration: 0.75,
     phaseOffset: 1.1,
     timer: 1.1,
@@ -521,8 +521,8 @@ const level4Lasers = [
     startRelY: 0.68,
     endRelX: 0.505,
     endRelY: 0.985,
-    onDuration: 2.2,
-    offDuration: 2.2,
+    onDuration: 2.0,
+    offDuration: 2.4,
     warningDuration: 0.75,
     phaseOffset: 2.3,
     timer: 2.3,
@@ -541,9 +541,9 @@ const level4Lasers = [
     startRelY: 0.32,
     endRelX: 0.985,
     endRelY: 0.32,
-    onDuration: 2.0,
-    offDuration: 2.2,
-    warningDuration: 0.7,
+    onDuration: 1.9,
+    offDuration: 2.4,
+    warningDuration: 0.75,
     phaseOffset: 0.6,
     timer: 0.6,
     state: "active",
@@ -555,7 +555,7 @@ const level4Lasers = [
   },
 ];
 
-// Level 5 Final Mission laser beams (design visuals only in Phase 17; collision in Phase 18)
+// Level 5 Final Mission laser beams (challenging but cleanly traversable timed & static grid)
 const level5Lasers = [
   {
     id: "LSR-01",
@@ -565,9 +565,9 @@ const level5Lasers = [
     startRelY: 0.42,
     endRelX: 0.205,
     endRelY: 0.72,
-    onDuration: 2.2,
-    offDuration: 2.0,
-    warningDuration: 0.7,
+    onDuration: 2.0,
+    offDuration: 2.3,
+    warningDuration: 0.75,
     phaseOffset: 0.2,
     timer: 0.2,
     state: "active",
@@ -581,10 +581,10 @@ const level5Lasers = [
     id: "LSR-02",
     mode: "static",
     orientation: "horizontal",
-    startRelX: 0.205,
-    startRelY: 0.14,
-    endRelX: 0.4,
-    endRelY: 0.14,
+    startRelX: 0.21,
+    startRelY: 0.18,
+    endRelX: 0.38,
+    endRelY: 0.18,
     onDuration: 0,
     offDuration: 0,
     warningDuration: 0,
@@ -605,8 +605,8 @@ const level5Lasers = [
     startRelY: 0.015,
     endRelX: 0.545,
     endRelY: 0.36,
-    onDuration: 2.3,
-    offDuration: 2.1,
+    onDuration: 2.0,
+    offDuration: 2.4,
     warningDuration: 0.75,
     phaseOffset: 1.4,
     timer: 1.4,
@@ -645,9 +645,9 @@ const level5Lasers = [
     startRelY: 0.44,
     endRelX: 0.725,
     endRelY: 0.68,
-    onDuration: 2.1,
-    offDuration: 2.1,
-    warningDuration: 0.7,
+    onDuration: 1.9,
+    offDuration: 2.4,
+    warningDuration: 0.75,
     phaseOffset: 2.5,
     timer: 2.5,
     state: "inactive",
@@ -665,9 +665,9 @@ const level5Lasers = [
     startRelY: 0.28,
     endRelX: 0.985,
     endRelY: 0.28,
-    onDuration: 2.0,
-    offDuration: 2.2,
-    warningDuration: 0.7,
+    onDuration: 1.9,
+    offDuration: 2.4,
+    warningDuration: 0.75,
     phaseOffset: 0.8,
     timer: 0.8,
     state: "active",
@@ -873,7 +873,7 @@ function getInteriorWalls(room) {
     return [
       { x: innerX + innerW * 0.2, y: innerY + innerH * 0.14, width: thick, height: innerH * 0.28 },
       { x: innerX + innerW * 0.18, y: innerY + innerH * 0.72, width: innerW * 0.2, height: thick },
-      { x: innerX + innerW * 0.4, y: innerY + innerH * 0.28, width: innerW * 0.14, height: thick },
+      { x: innerX + innerW * 0.4, y: innerY + innerH * 0.34, width: innerW * 0.14, height: thick },
       { x: innerX + innerW * 0.54, y: innerY + innerH * 0.36, width: thick, height: innerH * 0.3 },
       { x: innerX + innerW * 0.72, y: innerY + innerH * 0.16, width: thick, height: innerH * 0.28 },
       { x: innerX + innerW * 0.7, y: innerY + innerH * 0.68, width: innerW * 0.16, height: thick },
