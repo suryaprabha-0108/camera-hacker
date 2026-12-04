@@ -1,9 +1,8 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 12 Script
-   Manages navigation, HUD controls, Level 1
-   (Training Room), and Level 2 (Moving Blockers)
-   with blocker collision, safe reset, exit
-   goal completion, and persistent Level 3 unlock.
+   G0331 Camera Hacker - Phase 13 Script
+   Manages navigation, HUD controls, Level 1,
+   Level 2 (Moving Blockers), and Level 3
+   (Multiple Cameras) room & 5-camera setup.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -17,7 +16,6 @@ const screens = {
   "how-to-play-screen": document.getElementById("how-to-play-screen"),
   "game-screen": document.getElementById("game-screen"),
   "victory-screen": document.getElementById("victory-screen"),
-  "level3-screen": document.getElementById("level3-screen"),
   "exit-screen": document.getElementById("exit-screen"),
 };
 
@@ -40,12 +38,12 @@ const hudObjectives = document.getElementById("hud-objectives");
 const clueLabel = document.getElementById("clue-label");
 const clueSequenceContainer = document.getElementById("clue-sequence-steps");
 const level2MissionInfo = document.getElementById("level2-mission-info");
+const level3MissionInfo = document.getElementById("level3-mission-info");
 const alertBanner = document.getElementById("alert-banner");
 const sequenceErrorBanner = document.getElementById("sequence-error-banner");
 const sequenceErrorText = document.getElementById("sequence-error-text");
 const hackSuccessBanner = document.getElementById("hack-success-banner");
 const hackSuccessText = document.getElementById("hack-success-text");
-const clueSteps = document.querySelectorAll("#clue-sequence-steps .clue-step");
 const hackPrompt = document.getElementById("hack-prompt");
 const hackProgressPanel = document.getElementById("hack-progress-panel");
 const hackTargetLabel = document.getElementById("hack-target-label");
@@ -61,8 +59,6 @@ const victoryCameras = document.getElementById("victory-cameras");
 const replayLevelBtn = document.getElementById("replay-level-btn");
 const nextLevelBtn = document.getElementById("next-level-btn");
 const victoryMenuBtn = document.getElementById("victory-menu-btn");
-const level3SelectBtn = document.getElementById("level3-select-btn");
-const level3MenuBtn = document.getElementById("level3-menu-btn");
 const exitTitle = document.getElementById("exit-title");
 const exitMessage = document.getElementById("exit-message");
 const backButtons = document.querySelectorAll('[data-action="back"]');
@@ -100,6 +96,7 @@ const HACK_MAX_INTERACTION_RADIUS = 125;
 const HACK_SUCCESS_DISPLAY_SECONDS = 2.5;
 const SEQUENCE_ERROR_DISPLAY_SECONDS = 2.8;
 const CORRECT_CAMERA_SEQUENCE = ["CAM-01", "CAM-03", "CAM-02"];
+const LEVEL3_CAMERA_SEQUENCE = ["CAM-02", "CAM-01", "CAM-04", "CAM-03", "CAM-05"];
 
 const hackingState = {
   isHacking: false,
@@ -172,6 +169,89 @@ const securityCameras = [
     isHacked: false,
   },
 ];
+
+// Level 3 security cameras (5 cameras with overlapping vision cones)
+const level3Cameras = [
+  {
+    id: "CAM-01",
+    relX: 0.15,
+    relY: 0.06,
+    angle: Math.PI * 0.28, // Down-right (overlaps CAM-02 & CAM-03)
+    fov: Math.PI / 3.1,
+    rangeRatio: 0.46,
+    x: 0,
+    y: 0,
+    range: 200,
+    isDetecting: false,
+    isHacked: false,
+  },
+  {
+    id: "CAM-02",
+    relX: 0.16,
+    relY: 0.93,
+    angle: -Math.PI * 0.28, // Up-right (overlaps CAM-01)
+    fov: Math.PI / 3.1,
+    rangeRatio: 0.46,
+    x: 0,
+    y: 0,
+    range: 200,
+    isDetecting: false,
+    isHacked: false,
+  },
+  {
+    id: "CAM-03",
+    relX: 0.54,
+    relY: 0.06,
+    angle: Math.PI * 0.52, // Straight down-left into central hub (overlaps CAM-01 & CAM-04)
+    fov: Math.PI / 3.1,
+    rangeRatio: 0.45,
+    x: 0,
+    y: 0,
+    range: 200,
+    isDetecting: false,
+    isHacked: false,
+  },
+  {
+    id: "CAM-04",
+    relX: 0.93,
+    relY: 0.08,
+    angle: Math.PI * 0.68, // Down-left (overlaps CAM-03 & CAM-05)
+    fov: Math.PI / 3.1,
+    rangeRatio: 0.48,
+    x: 0,
+    y: 0,
+    range: 210,
+    isDetecting: false,
+    isHacked: false,
+  },
+  {
+    id: "CAM-05",
+    relX: 0.93,
+    relY: 0.92,
+    angle: -Math.PI * 0.68, // Up-left (overlaps CAM-04)
+    fov: Math.PI / 3.1,
+    rangeRatio: 0.48,
+    x: 0,
+    y: 0,
+    range: 210,
+    isDetecting: false,
+    isHacked: false,
+  },
+];
+
+/**
+ * Return the camera list for the currently active level.
+ */
+function getActiveCameras() {
+  return currentLevel === 3 ? level3Cameras : securityCameras;
+}
+
+/**
+ * Return the target camera hacking sequence for the active level.
+ */
+function getActiveSequence() {
+  return currentLevel === 3 ? LEVEL3_CAMERA_SEQUENCE : CORRECT_CAMERA_SEQUENCE;
+}
 
 // Level 2 moving security blockers (collision & damage come in future phases)
 const movingBlockers = [
@@ -298,12 +378,21 @@ function drawFloorGrid(room) {
   }
 
   // Subtle floor sector watermark
-  ctx.fillStyle = currentLevel === 2 ? "rgba(255, 140, 66, 0.16)" : "rgba(0, 240, 255, 0.16)";
+  ctx.fillStyle =
+    currentLevel === 2
+      ? "rgba(255, 140, 66, 0.16)"
+      : currentLevel === 3
+        ? "rgba(180, 110, 255, 0.18)"
+        : "rgba(0, 240, 255, 0.16)";
   ctx.font = `700 ${Math.max(12, Math.min(22, innerW * 0.024))}px "Segoe UI", sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const sectorText =
-    currentLevel === 2 ? "SECTOR 02 // MOVING BLOCKERS" : "SECTOR 01 // TRAINING ROOM";
+    currentLevel === 2
+      ? "SECTOR 02 // MOVING BLOCKERS"
+      : currentLevel === 3
+        ? "SECTOR 03 // MULTIPLE CAMERAS"
+        : "SECTOR 01 // TRAINING ROOM";
   ctx.fillText(sectorText, innerX + innerW / 2, innerY + innerH / 2);
 
   ctx.restore();
@@ -368,6 +457,16 @@ function getInteriorWalls(room) {
     ];
   }
 
+  if (currentLevel === 3) {
+    return [
+      { x: innerX + innerW * 0.3, y: innerY + innerH * 0.16, width: thick, height: innerH * 0.28 },
+      { x: innerX + innerW * 0.28, y: innerY + innerH * 0.68, width: innerW * 0.22, height: thick },
+      { x: innerX + innerW * 0.54, y: innerY + innerH * 0.34, width: thick, height: innerH * 0.3 },
+      { x: innerX + innerW * 0.74, y: innerY + innerH * 0.22, width: thick, height: innerH * 0.26 },
+      { x: innerX + innerW * 0.68, y: innerY + innerH * 0.72, width: innerW * 0.16, height: thick },
+    ];
+  }
+
   return [
     { x: innerX + innerW * 0.25, y: innerY + innerH * 0.2, width: thick, height: innerH * 0.35 },
     { x: innerX + innerW * 0.68, y: innerY + innerH * 0.45, width: thick, height: innerH * 0.35 },
@@ -380,11 +479,16 @@ function getInteriorWalls(room) {
  */
 function drawRoomWalls(room) {
   const { x, y, width, height, wallThickness } = room;
-  const outerBorder = currentLevel === 2 ? "#00d9ff" : "#00f0ff";
-  const innerBorder = currentLevel === 2 ? "#ff8c42" : "#00ff9d";
+  const outerBorder = currentLevel === 2 ? "#00d9ff" : currentLevel === 3 ? "#38bdf8" : "#00f0ff";
+  const innerBorder = currentLevel === 2 ? "#ff8c42" : currentLevel === 3 ? "#c084fc" : "#00ff9d";
 
   ctx.save();
-  ctx.shadowColor = currentLevel === 2 ? "rgba(0, 217, 255, 0.48)" : "rgba(0, 240, 255, 0.5)";
+  ctx.shadowColor =
+    currentLevel === 2
+      ? "rgba(0, 217, 255, 0.48)"
+      : currentLevel === 3
+        ? "rgba(56, 189, 248, 0.52)"
+        : "rgba(0, 240, 255, 0.5)";
   ctx.shadowBlur = 12;
 
   // Outer perimeter walls (Top, Bottom, Left, Right)
@@ -394,7 +498,12 @@ function drawRoomWalls(room) {
   drawWallBlock(x + width - wallThickness, y, wallThickness, height, outerBorder);
 
   // Interior partition walls
-  ctx.shadowColor = currentLevel === 2 ? "rgba(255, 140, 66, 0.38)" : "rgba(0, 255, 157, 0.4)";
+  ctx.shadowColor =
+    currentLevel === 2
+      ? "rgba(255, 140, 66, 0.38)"
+      : currentLevel === 3
+        ? "rgba(192, 132, 252, 0.42)"
+        : "rgba(0, 255, 157, 0.4)";
   const interiorWalls = getInteriorWalls(room);
   interiorWalls.forEach((wall) => {
     drawWallBlock(wall.x, wall.y, wall.width, wall.height, innerBorder);
@@ -402,7 +511,7 @@ function drawRoomWalls(room) {
 
   // Neon corner nodes on the room frame
   const cornerSize = wallThickness + 4;
-  ctx.fillStyle = currentLevel === 2 ? "#ff8c42" : "#00ff9d";
+  ctx.fillStyle = currentLevel === 2 ? "#ff8c42" : currentLevel === 3 ? "#c084fc" : "#00ff9d";
   ctx.fillRect(x - 2, y - 2, cornerSize, cornerSize);
   ctx.fillRect(x + width - cornerSize + 2, y - 2, cornerSize, cornerSize);
   ctx.fillRect(x - 2, y + height - cornerSize + 2, cornerSize, cornerSize);
@@ -665,7 +774,7 @@ function syncCamerasToRoom(room) {
     Math.min(HACK_MAX_INTERACTION_RADIUS, roomScale * 0.22)
   );
 
-  securityCameras.forEach((cam) => {
+  getActiveCameras().forEach((cam) => {
     const targetX = innerX + innerW * cam.relX;
     const targetY = innerY + innerH * cam.relY;
 
@@ -717,8 +826,9 @@ function isPlayerInCameraCone(cam, px, py) {
  * Update HUD counters for active and hacked security cameras.
  */
 function updateCameraCountsHUD() {
-  const hackedCount = securityCameras.filter((cam) => cam.isHacked).length;
-  const activeCount = securityCameras.length - hackedCount;
+  const cameras = getActiveCameras();
+  const hackedCount = cameras.filter((cam) => cam.isHacked).length;
+  const activeCount = cameras.length - hackedCount;
 
   hudActiveCameras.textContent = String(activeCount);
   hudHackedCameras.textContent = String(hackedCount);
@@ -728,20 +838,38 @@ function updateCameraCountsHUD() {
  * Update HUD sequence progress counter, objectives, and mission clue highlights.
  */
 function updateSequenceHUD() {
-  const total = CORRECT_CAMERA_SEQUENCE.length;
+  const sequence = getActiveSequence();
+  const total = sequence.length;
   hudSequence.textContent = `${sequenceState.currentIndex} / ${total}`;
   hudObjectives.textContent = sequenceState.isCompleted
     ? `${total} / ${total} Done`
     : `${sequenceState.currentIndex} / ${total} Cams`;
 
-  clueSteps.forEach((stepEl, index) => {
-    stepEl.classList.remove("completed", "active");
-    if (index < sequenceState.currentIndex) {
-      stepEl.classList.add("completed");
-    } else if (!sequenceState.isCompleted && index === sequenceState.currentIndex) {
-      stepEl.classList.add("active");
-    }
-  });
+  if (clueSequenceContainer) {
+    clueSequenceContainer.innerHTML = "";
+    sequence.forEach((camId, index) => {
+      if (index > 0) {
+        const arrowEl = document.createElement("span");
+        arrowEl.className = "clue-arrow";
+        arrowEl.setAttribute("aria-hidden", "true");
+        arrowEl.textContent = "→";
+        clueSequenceContainer.appendChild(arrowEl);
+      }
+
+      const stepEl = document.createElement("span");
+      stepEl.className = "clue-step";
+      stepEl.dataset.step = String(index);
+      stepEl.textContent = `${index + 1}. ${camId}`;
+
+      if (index < sequenceState.currentIndex) {
+        stepEl.classList.add("completed");
+      } else if (!sequenceState.isCompleted && index === sequenceState.currentIndex) {
+        stepEl.classList.add("active");
+      }
+
+      clueSequenceContainer.appendChild(stepEl);
+    });
+  }
 }
 
 /**
@@ -942,7 +1070,7 @@ function getNearbyHackableCamera() {
   let closestCam = null;
   let closestDist = hackingState.interactionRadius;
 
-  securityCameras.forEach((cam) => {
+  getActiveCameras().forEach((cam) => {
     if (cam.isHacked) {
       return;
     }
@@ -1160,7 +1288,7 @@ function updateAlertUI(detected) {
 function updateCameraDetection() {
   let detectedByAny = false;
 
-  securityCameras.forEach((cam) => {
+  getActiveCameras().forEach((cam) => {
     cam.isDetecting = isPlayerInCameraCone(cam, player.x, player.y);
     if (cam.isDetecting) {
       detectedByAny = true;
@@ -1186,7 +1314,7 @@ function drawCameraVisionCones(room) {
   ctx.rect(innerX, innerY, innerW, innerH);
   ctx.clip();
 
-  securityCameras.forEach((cam) => {
+  getActiveCameras().forEach((cam) => {
     if (cam.isHacked) {
       return;
     }
@@ -1371,7 +1499,7 @@ function drawCameraLabel(cam) {
  * Render all security cameras and their ID labels inside the Training Room.
  */
 function drawSecurityCameras() {
-  securityCameras.forEach((cam) => {
+  getActiveCameras().forEach((cam) => {
     drawCameraUnit(cam);
     drawCameraLabel(cam);
   });
@@ -1650,11 +1778,27 @@ function configureLevelHUD() {
     clueLabel.classList.add("hidden");
     clueSequenceContainer.classList.add("hidden");
     level2MissionInfo.classList.remove("hidden");
+    if (level3MissionInfo) {
+      level3MissionInfo.classList.add("hidden");
+    }
 
     hudObjectives.textContent = missionStats.level2Completed ? "Exit Reached" : "Reach EXIT";
     hudStatus.textContent = missionStats.level2Completed ? "COMPLETED" : "SAFE";
     hudStatus.classList.remove("status-detected", "status-standby");
     hudStatus.classList.add("status-safe");
+  } else if (currentLevel === 3) {
+    hudLevel.textContent = "Level 03: Multiple Cameras";
+    hudStatActive.classList.remove("hidden");
+    hudStatHacked.classList.remove("hidden");
+    hudStatSequence.classList.remove("hidden");
+    hudStatBlockers.classList.add("hidden");
+
+    clueLabel.classList.remove("hidden");
+    clueSequenceContainer.classList.remove("hidden");
+    level2MissionInfo.classList.add("hidden");
+    if (level3MissionInfo) {
+      level3MissionInfo.classList.remove("hidden");
+    }
   } else {
     hudLevel.textContent = "Level 01: Training Room";
     hudStatActive.classList.remove("hidden");
@@ -1665,6 +1809,9 @@ function configureLevelHUD() {
     clueLabel.classList.remove("hidden");
     clueSequenceContainer.classList.remove("hidden");
     level2MissionInfo.classList.add("hidden");
+    if (level3MissionInfo) {
+      level3MissionInfo.classList.add("hidden");
+    }
   }
 }
 
@@ -1698,14 +1845,20 @@ function renderCanvas(width, height) {
 
   syncCamerasToRoom(room);
   syncPlayerToRoom(room);
-  updateNearbyHackPrompt();
+  if (currentLevel === 1) {
+    updateNearbyHackPrompt();
+  } else {
+    hackPrompt.classList.add("hidden");
+  }
   updateCameraDetection();
 
   drawCameraVisionCones(room);
   drawRoomWalls(room);
   drawPlayer(room);
   drawSecurityCameras();
-  drawHackingEffects();
+  if (currentLevel === 1) {
+    drawHackingEffects();
+  }
 }
 
 /**
@@ -1734,7 +1887,12 @@ function gameLoop(timestamp) {
   const rect = target.getBoundingClientRect();
 
   if (rect.width > 0 && rect.height > 0) {
-    const levelDone = currentLevel === 1 ? sequenceState.isCompleted : missionStats.level2Completed;
+    const levelDone =
+      currentLevel === 1
+        ? sequenceState.isCompleted
+        : currentLevel === 2
+          ? missionStats.level2Completed
+          : false;
     if (!levelDone) {
       missionStats.elapsedSeconds += deltaTime;
       updateTimerHUD();
@@ -1746,7 +1904,7 @@ function gameLoop(timestamp) {
       syncBlockersToRoom(room);
       syncPlayerToRoom(room);
       checkLevel2Gameplay(room);
-    } else {
+    } else if (currentLevel === 1) {
       updateHacking(deltaTime);
     }
     renderCanvas(rect.width, rect.height);
@@ -1781,7 +1939,7 @@ function stopGameLoop() {
   hackSuccessBanner.classList.add("hidden");
   sequenceErrorBanner.classList.add("hidden");
   isPlayerDetected = false;
-  securityCameras.forEach((cam) => {
+  [...securityCameras, ...level3Cameras].forEach((cam) => {
     cam.isDetecting = false;
   });
   updateAlertUI(false);
@@ -1817,7 +1975,7 @@ function resetLevelState(levelNumber = 1) {
   hackSuccessText.textContent = "CAMERA HACKED SUCCESSFULLY";
   sequenceErrorText.textContent = "WRONG SEQUENCE! TRY AGAIN";
   sequenceErrorBanner.classList.add("hidden");
-  securityCameras.forEach((cam) => {
+  [...securityCameras, ...level3Cameras].forEach((cam) => {
     cam.isDetecting = false;
     cam.isHacked = false;
   });
@@ -1859,7 +2017,9 @@ function showScreen(screenId) {
     }
   });
 
-  if (screenId === "exit-screen") {
+  if (screenId === "level-select-screen") {
+    updateLevelSelectionUI();
+  } else if (screenId === "exit-screen") {
     resetExitScreen();
   }
 
@@ -1921,7 +2081,7 @@ function handleLevelSelect(event) {
   } else if (card.dataset.level === "2" && missionStats.level2Unlocked) {
     startLevel(2);
   } else if (card.dataset.level === "3" && missionStats.level3Unlocked) {
-    navigateTo("level3-screen");
+    startLevel(3);
   }
 }
 
@@ -1933,13 +2093,13 @@ function handleReplayCurrentLevel() {
 }
 
 /**
- * Advance to the next unlocked level or preview from the Victory screen.
+ * Advance to the next unlocked level from the Victory screen.
  */
 function handleNextLevel() {
   if (currentLevel === 1) {
     startLevel(2);
-  } else {
-    navigateTo("level3-screen");
+  } else if (currentLevel === 2) {
+    startLevel(3);
   }
 }
 
@@ -2039,12 +2199,6 @@ backToMenuBtn.addEventListener("click", navigateToMainMenu);
 replayLevelBtn.addEventListener("click", handleReplayCurrentLevel);
 nextLevelBtn.addEventListener("click", handleNextLevel);
 victoryMenuBtn.addEventListener("click", navigateToMainMenu);
-level3SelectBtn.addEventListener("click", () => {
-  navigationHistory.length = 0;
-  navigationHistory.push("title-screen", "level-select-screen");
-  showScreen("level-select-screen");
-});
-level3MenuBtn.addEventListener("click", navigateToMainMenu);
 
 backButtons.forEach((button) => {
   button.addEventListener("click", navigateBack);
