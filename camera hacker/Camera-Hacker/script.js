@@ -1,7 +1,7 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 20 Script
+   G0331 Camera Hacker - Phase 21 Script
    Manages navigation, HUD controls, Levels 1-5,
-   and Camera Detection Penalty & Escape System.
+   and Player Health, Lives & Game Over System.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -15,6 +15,7 @@ const screens = {
   "how-to-play-screen": document.getElementById("how-to-play-screen"),
   "game-screen": document.getElementById("game-screen"),
   "victory-screen": document.getElementById("victory-screen"),
+  "game-over-screen": document.getElementById("game-over-screen"),
   "exit-screen": document.getElementById("exit-screen"),
 };
 
@@ -37,6 +38,8 @@ const hudSequence = document.getElementById("hud-sequence");
 const hudLasers = document.getElementById("hud-lasers");
 const hudEscapeStat = document.getElementById("hud-stat-escape");
 const hudEscapeTimer = document.getElementById("hud-escape-timer");
+const hudLivesStat = document.getElementById("hud-stat-lives");
+const hudLives = document.getElementById("hud-lives");
 const hudObjectives = document.getElementById("hud-objectives");
 const clueLabel = document.getElementById("clue-label");
 const clueSequenceContainer = document.getElementById("clue-sequence-steps");
@@ -65,6 +68,9 @@ const victoryCameras = document.getElementById("victory-cameras");
 const replayLevelBtn = document.getElementById("replay-level-btn");
 const nextLevelBtn = document.getElementById("next-level-btn");
 const victoryMenuBtn = document.getElementById("victory-menu-btn");
+const gameOverMessage = document.getElementById("game-over-message");
+const retryLevelBtn = document.getElementById("retry-level-btn");
+const gameOverMenuBtn = document.getElementById("game-over-menu-btn");
 const exitTitle = document.getElementById("exit-title");
 const exitMessage = document.getElementById("exit-message");
 const backButtons = document.querySelectorAll('[data-action="back"]');
@@ -104,6 +110,8 @@ const SEQUENCE_ERROR_DISPLAY_SECONDS = 2.8;
 const DETECTION_ESCAPE_SECONDS = 3;
 const ESCAPE_BANNER_SECONDS = 2.0;
 const CAUGHT_BANNER_SECONDS = 2.2;
+const MAX_LIVES = 3;
+const LIFE_HIT_COOLDOWN_SECONDS = 0.8;
 const CORRECT_CAMERA_SEQUENCE = ["CAM-01", "CAM-03", "CAM-02"];
 const LEVEL3_CAMERA_SEQUENCE = ["CAM-02", "CAM-01", "CAM-04", "CAM-03", "CAM-05"];
 const LEVEL5_CAMERA_SEQUENCE = ["CAM-03", "CAM-01", "CAM-05", "CAM-02", "CAM-06", "CAM-04"];
@@ -113,6 +121,12 @@ const detectionState = {
   escapeRemaining: DETECTION_ESCAPE_SECONDS,
   escapedMessageTimer: 0,
   caughtMessageTimer: 0,
+};
+
+const playerHealth = {
+  lives: MAX_LIVES,
+  hitCooldownTimer: 0,
+  isGameOver: false,
 };
 
 let alarmAudioContext = null;
@@ -1857,6 +1871,62 @@ function playDetectionAlarmSound() {
 }
 
 /**
+ * Render remaining player hearts in the HUD and flash briefly when losing a life.
+ */
+function updateLivesHUD(animateLoss = false) {
+  if (hudLives) {
+    let heartsHtml = '<span class="life-hearts" aria-hidden="true">';
+    for (let i = 0; i < MAX_LIVES; i += 1) {
+      heartsHtml +=
+        i < playerHealth.lives
+          ? '<span class="life-heart-active">♥</span>'
+          : '<span class="life-heart-lost">♥</span>';
+    }
+    heartsHtml += `</span><span id="hud-lives-count" class="lives-count">${playerHealth.lives}</span>`;
+    hudLives.innerHTML = heartsHtml;
+    hudLives.setAttribute("aria-label", `${playerHealth.lives} of ${MAX_LIVES} lives`);
+  }
+
+  if (animateLoss && hudLivesStat) {
+    hudLivesStat.classList.remove("life-lost");
+    void hudLivesStat.offsetWidth;
+    hudLivesStat.classList.add("life-lost");
+  }
+}
+
+/**
+ * Show the Game Over screen when all lives are lost without deleting saved progress.
+ */
+function triggerGameOver(reasonText) {
+  playerHealth.isGameOver = true;
+  if (gameOverMessage) {
+    gameOverMessage.textContent = `${reasonText} Retry the current level or return to the Main Menu.`;
+  }
+  navigateTo("game-over-screen");
+}
+
+/**
+ * Remove 1 life cleanly (protected by hit cooldown so one collision never takes multiple lives).
+ * Returns true if Game Over was triggered.
+ */
+function losePlayerLife(reasonText) {
+  if (playerHealth.isGameOver || playerHealth.hitCooldownTimer > 0) {
+    return false;
+  }
+
+  playerHealth.lives = Math.max(0, playerHealth.lives - 1);
+  playerHealth.hitCooldownTimer = LIFE_HIT_COOLDOWN_SECONDS;
+  updateLivesHUD(true);
+
+  if (playerHealth.lives <= 0) {
+    triggerGameOver(reasonText);
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Return true when the active level contains security cameras.
  */
 function levelHasCameras() {
@@ -1937,6 +2007,8 @@ function updateCameraEscapeSystem(deltaTime, room) {
       sequenceErrorText.textContent = "SECURITY CAUGHT YOU!";
       sequenceErrorBanner.classList.remove("hidden");
       updateAlertUI(false);
+
+      losePlayerLife("Security cameras caught you and drained your last life.");
     }
   } else if (detectionState.isDetected) {
     // Player escaped all active vision cones before countdown expired
@@ -2725,6 +2797,10 @@ function updateLevel4Lasers(deltaTime) {
  * Resets player to start without restarting the level or erasing hacked cameras.
  */
 function checkActiveLaserHit(room, playerBox, resetRelX, resetRelY) {
+  if (playerHealth.isGameOver || playerHealth.hitCooldownTimer > 0) {
+    return false;
+  }
+
   const beamHalfWidth = 3;
   for (const laser of getActiveLasers()) {
     if (!laser.isActive) {
@@ -2756,6 +2832,8 @@ function checkActiveLaserHit(room, playerBox, resetRelX, resetRelY) {
       hudStatus.textContent = "DETECTED";
       hudStatus.classList.remove("status-safe", "status-standby");
       hudStatus.classList.add("status-detected");
+
+      losePlayerLife("You hit an active security laser and ran out of lives.");
       return true;
     }
   }
@@ -3177,6 +3255,9 @@ function gameLoop(timestamp) {
       missionStats.elapsedSeconds += deltaTime;
       updateTimerHUD();
     }
+    if (playerHealth.hitCooldownTimer > 0 && deltaTime > 0) {
+      playerHealth.hitCooldownTimer = Math.max(0, playerHealth.hitCooldownTimer - deltaTime);
+    }
     updatePlayer(deltaTime, rect.width, rect.height);
     const room = getRoomBounds(rect.width, rect.height);
     if (currentLevel === 2) {
@@ -3237,10 +3318,14 @@ function stopGameLoop() {
   detectionState.escapeRemaining = DETECTION_ESCAPE_SECONDS;
   detectionState.escapedMessageTimer = 0;
   detectionState.caughtMessageTimer = 0;
+  playerHealth.hitCooldownTimer = 0;
   missionStats.blockerWarningTimer = 0;
   missionStats.laserWarningTimer = 0;
   if (hudEscapeStat) {
     hudEscapeStat.classList.add("hidden");
+  }
+  if (hudLivesStat) {
+    hudLivesStat.classList.remove("life-lost");
   }
   hackPrompt.classList.add("hidden");
   hackSuccessBanner.classList.add("hidden");
@@ -3284,8 +3369,14 @@ function resetLevelState(levelNumber = 1) {
   detectionState.escapeRemaining = DETECTION_ESCAPE_SECONDS;
   detectionState.escapedMessageTimer = 0;
   detectionState.caughtMessageTimer = 0;
+  playerHealth.lives = MAX_LIVES;
+  playerHealth.hitCooldownTimer = 0;
+  playerHealth.isGameOver = false;
   if (hudEscapeStat) {
     hudEscapeStat.classList.add("hidden");
+  }
+  if (hudLivesStat) {
+    hudLivesStat.classList.remove("life-lost");
   }
   hackPrompt.classList.add("hidden");
   hackSuccessBanner.classList.add("hidden");
@@ -3311,6 +3402,7 @@ function resetLevelState(levelNumber = 1) {
   });
   updateLevel4Lasers(0);
 
+  updateLivesHUD(false);
   updateTimerHUD();
   updateCameraCountsHUD();
   updateSequenceHUD();
@@ -3538,6 +3630,8 @@ backToMenuBtn.addEventListener("click", navigateToMainMenu);
 replayLevelBtn.addEventListener("click", handleReplayCurrentLevel);
 nextLevelBtn.addEventListener("click", handleNextLevel);
 victoryMenuBtn.addEventListener("click", navigateToMainMenu);
+retryLevelBtn.addEventListener("click", handleReplayCurrentLevel);
+gameOverMenuBtn.addEventListener("click", navigateToMainMenu);
 
 backButtons.forEach((button) => {
   button.addEventListener("click", navigateBack);
