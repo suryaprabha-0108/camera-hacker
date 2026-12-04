@@ -1,8 +1,8 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 15 Script
+   G0331 Camera Hacker - Phase 16 Script
    Manages navigation, HUD controls, Levels 1-3,
-   and Level 4 (Laser Security) room & laser
-   beam design.
+   and Level 4 (Laser Security) timed lasers,
+   collision detection, completion & saves.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -127,9 +127,13 @@ const missionStats = {
   level2Unlocked: false,
   level3Unlocked: false,
   level4Unlocked: false,
+  level5Unlocked: false,
   level2Completed: false,
   level3Completed: false,
+  level4Completed: false,
+  level4ActiveRunCompleted: false,
   blockerWarningTimer: 0,
+  laserWarningTimer: 0,
 };
 
 // Security cameras placed inside the Training Room
@@ -307,15 +311,23 @@ const movingBlockers = [
   },
 ];
 
-// Level 4 laser beams (visual security design only in Phase 15; collision comes in future phases)
+// Level 4 laser beams (mix of static and timed beams for Phase 16 gameplay)
 const level4Lasers = [
   {
     id: "LSR-01",
+    mode: "timed",
     orientation: "vertical",
     startRelX: 0.22,
     startRelY: 0.015,
     endRelX: 0.22,
     endRelY: 0.24,
+    onDuration: 2.2,
+    offDuration: 2.0,
+    warningDuration: 0.7,
+    phaseOffset: 0.0,
+    timer: 0.0,
+    state: "active", // "active" | "inactive" | "warning"
+    isActive: true,
     x1: 0,
     y1: 0,
     x2: 0,
@@ -323,11 +335,19 @@ const level4Lasers = [
   },
   {
     id: "LSR-02",
+    mode: "static",
     orientation: "horizontal",
     startRelX: 0.015,
     startRelY: 0.72,
     endRelX: 0.24,
     endRelY: 0.72,
+    onDuration: 0,
+    offDuration: 0,
+    warningDuration: 0,
+    phaseOffset: 0,
+    timer: 0,
+    state: "active",
+    isActive: true,
     x1: 0,
     y1: 0,
     x2: 0,
@@ -335,11 +355,19 @@ const level4Lasers = [
   },
   {
     id: "LSR-03",
+    mode: "timed",
     orientation: "vertical",
     startRelX: 0.505,
     startRelY: 0.015,
     endRelX: 0.505,
     endRelY: 0.32,
+    onDuration: 2.4,
+    offDuration: 2.2,
+    warningDuration: 0.75,
+    phaseOffset: 1.1,
+    timer: 1.1,
+    state: "active",
+    isActive: true,
     x1: 0,
     y1: 0,
     x2: 0,
@@ -347,11 +375,19 @@ const level4Lasers = [
   },
   {
     id: "LSR-04",
+    mode: "static",
     orientation: "horizontal",
     startRelX: 0.515,
     startRelY: 0.5,
     endRelX: 0.76,
     endRelY: 0.5,
+    onDuration: 0,
+    offDuration: 0,
+    warningDuration: 0,
+    phaseOffset: 0,
+    timer: 0,
+    state: "active",
+    isActive: true,
     x1: 0,
     y1: 0,
     x2: 0,
@@ -359,11 +395,19 @@ const level4Lasers = [
   },
   {
     id: "LSR-05",
+    mode: "timed",
     orientation: "vertical",
     startRelX: 0.505,
     startRelY: 0.68,
     endRelX: 0.505,
     endRelY: 0.985,
+    onDuration: 2.2,
+    offDuration: 2.2,
+    warningDuration: 0.75,
+    phaseOffset: 2.3,
+    timer: 2.3,
+    state: "inactive",
+    isActive: false,
     x1: 0,
     y1: 0,
     x2: 0,
@@ -371,11 +415,19 @@ const level4Lasers = [
   },
   {
     id: "LSR-06",
+    mode: "timed",
     orientation: "horizontal",
     startRelX: 0.76,
     startRelY: 0.32,
     endRelX: 0.985,
     endRelY: 0.32,
+    onDuration: 2.0,
+    offDuration: 2.2,
+    warningDuration: 0.7,
+    phaseOffset: 0.6,
+    timer: 0.6,
+    state: "active",
+    isActive: true,
     x1: 0,
     y1: 0,
     x2: 0,
@@ -1045,13 +1097,13 @@ function setLevelCardUnlocked(levelNumber, isUnlocked) {
 }
 
 /**
- * Apply unlocked states to Levels 2-4 while keeping Level 5 locked.
+ * Apply unlocked states to Levels 2-5 from saved progression.
  */
 function updateLevelSelectionUI() {
   setLevelCardUnlocked(2, missionStats.level2Unlocked);
   setLevelCardUnlocked(3, missionStats.level3Unlocked);
   setLevelCardUnlocked(4, missionStats.level4Unlocked);
-  setLevelCardUnlocked(5, false);
+  setLevelCardUnlocked(5, missionStats.level5Unlocked);
 }
 
 /**
@@ -1065,7 +1117,9 @@ function saveProgress() {
         level2Unlocked: missionStats.level2Unlocked,
         level3Unlocked: missionStats.level3Unlocked,
         level4Unlocked: missionStats.level4Unlocked,
+        level5Unlocked: missionStats.level5Unlocked,
         level3Completed: missionStats.level3Completed,
+        level4Completed: missionStats.level4Completed,
       })
     );
   } catch (error) {
@@ -1084,13 +1138,17 @@ function loadProgress() {
       missionStats.level2Unlocked = Boolean(parsed && parsed.level2Unlocked);
       missionStats.level3Unlocked = Boolean(parsed && parsed.level3Unlocked);
       missionStats.level4Unlocked = Boolean(parsed && parsed.level4Unlocked);
+      missionStats.level5Unlocked = Boolean(parsed && parsed.level5Unlocked);
       missionStats.level3Completed = Boolean(parsed && parsed.level3Completed);
+      missionStats.level4Completed = Boolean(parsed && parsed.level4Completed);
     }
   } catch (error) {
     missionStats.level2Unlocked = false;
     missionStats.level3Unlocked = false;
     missionStats.level4Unlocked = false;
+    missionStats.level5Unlocked = false;
     missionStats.level3Completed = false;
+    missionStats.level4Completed = false;
   }
 
   updateLevelSelectionUI();
@@ -1119,6 +1177,15 @@ function unlockLevelThree() {
  */
 function unlockLevelFour() {
   missionStats.level4Unlocked = true;
+  saveProgress();
+  updateLevelSelectionUI();
+}
+
+/**
+ * Unlock Level 5 after Level 4 completion and persist progress in localStorage.
+ */
+function unlockLevelFive() {
+  missionStats.level5Unlocked = true;
   saveProgress();
   updateLevelSelectionUI();
 }
@@ -1225,6 +1292,39 @@ function completeLevelThree() {
     thirdLabel: "Cameras Hacked",
     thirdValue: `${level3Cameras.length} / ${level3Cameras.length}`,
     replayLabel: "Replay Level 3",
+    nextLabel: "Next Level",
+  });
+}
+
+/**
+ * Complete Level 4 once the player navigates past the lasers and reaches the exit.
+ */
+function completeLevelFour() {
+  if (missionStats.level4ActiveRunCompleted) {
+    return;
+  }
+
+  missionStats.level4ActiveRunCompleted = true;
+  missionStats.level4Completed = true;
+  missionStats.score = calculateMissionScore();
+  updateTimerHUD();
+
+  hudObjectives.textContent = "Exit Reached";
+  hudStatus.textContent = "COMPLETED";
+  hudStatus.classList.remove("status-detected", "status-standby");
+  hudStatus.classList.add("status-safe");
+  sequenceErrorBanner.classList.add("hidden");
+  canvasFrame.classList.remove("detected");
+
+  unlockLevelFive();
+  showVictoryScreen({
+    tag: "LASER SECURITY // MISSION COMPLETE",
+    title: "LEVEL 4 COMPLETED",
+    message:
+      "You safely navigated the laser security room and reached the exit. Level 5: Final Mission is now unlocked.",
+    thirdLabel: "Lasers Cleared",
+    thirdValue: `${level4Lasers.length} / ${level4Lasers.length}`,
+    replayLabel: "Replay Level 4",
     nextLabel: "Next Level",
   });
 }
@@ -1411,11 +1511,22 @@ function updateHacking(deltaTime) {
  */
 function updateAlertUI(detected) {
   if (currentLevel === 4) {
-    hudStatus.textContent = "SAFE";
-    hudStatus.classList.remove("status-detected", "status-standby");
-    hudStatus.classList.add("status-safe");
+    if (missionStats.level4ActiveRunCompleted) {
+      hudStatus.textContent = "COMPLETED";
+      hudStatus.classList.remove("status-detected", "status-standby");
+      hudStatus.classList.add("status-safe");
+      alertBanner.classList.add("hidden");
+      canvasFrame.classList.remove("detected");
+      return;
+    }
+
     alertBanner.classList.add("hidden");
-    canvasFrame.classList.remove("detected");
+    if (missionStats.laserWarningTimer <= 0) {
+      hudStatus.textContent = "SAFE";
+      hudStatus.classList.remove("status-detected", "status-standby");
+      hudStatus.classList.add("status-safe");
+      canvasFrame.classList.remove("detected");
+    }
     return;
   }
 
@@ -2049,75 +2160,203 @@ function drawLevel4SecurityEnvironment(room) {
 }
 
 /**
- * Draw bright glowing red laser beams and metallic emitters at both endpoints.
+ * Advance timed laser ON/OFF/warning states and clear expired contact warnings.
+ */
+function updateLevel4Lasers(deltaTime) {
+  if (missionStats.laserWarningTimer > 0 && deltaTime > 0) {
+    missionStats.laserWarningTimer = Math.max(0, missionStats.laserWarningTimer - deltaTime);
+    if (missionStats.laserWarningTimer === 0 && !missionStats.level4ActiveRunCompleted) {
+      sequenceErrorBanner.classList.add("hidden");
+      canvasFrame.classList.remove("detected");
+      hudStatus.textContent = "SAFE";
+      hudStatus.classList.remove("status-detected", "status-standby");
+      hudStatus.classList.add("status-safe");
+    }
+  }
+
+  level4Lasers.forEach((laser) => {
+    if (laser.mode !== "timed") {
+      laser.state = "active";
+      laser.isActive = true;
+      return;
+    }
+
+    const totalCycle = laser.onDuration + laser.offDuration;
+    if (deltaTime > 0) {
+      laser.timer = (laser.timer + deltaTime) % totalCycle;
+    }
+
+    const cyclePos = ((laser.timer % totalCycle) + totalCycle) % totalCycle;
+    if (cyclePos < laser.onDuration) {
+      laser.state = "active";
+      laser.isActive = true;
+    } else if (cyclePos >= totalCycle - laser.warningDuration) {
+      laser.state = "warning";
+      laser.isActive = false;
+    } else {
+      laser.state = "inactive";
+      laser.isActive = false;
+    }
+  });
+}
+
+/**
+ * Detect collisions with active Level 4 lasers and check EXIT goal reach.
+ */
+function checkLevel4Gameplay(room) {
+  if (missionStats.level4ActiveRunCompleted) {
+    return;
+  }
+
+  const playerBox = {
+    x: player.x - player.width * 0.5,
+    y: player.y - player.height * 0.5,
+    width: player.width,
+    height: player.height,
+  };
+
+  // 1. Check active laser beams only (inactive/warning beams do not damage yet)
+  const beamHalfWidth = 3;
+  for (const laser of level4Lasers) {
+    if (!laser.isActive) {
+      continue;
+    }
+
+    const laserBox = {
+      x: Math.min(laser.x1, laser.x2) - beamHalfWidth,
+      y: Math.min(laser.y1, laser.y2) - beamHalfWidth,
+      width: Math.abs(laser.x2 - laser.x1) + beamHalfWidth * 2,
+      height: Math.abs(laser.y2 - laser.y1) + beamHalfWidth * 2,
+    };
+
+    if (rectsOverlap(playerBox, laserBox)) {
+      missionStats.mistakes += 1;
+      keysPressed.clear();
+
+      // Reset player safely back to the Level 4 START zone without restarting progress
+      player.relX = 0.11;
+      player.relY = 0.5;
+      player.facing = 1;
+      syncPlayerToRoom(room);
+
+      missionStats.laserWarningTimer = 2.0;
+      sequenceErrorText.textContent = "LASER DETECTED!";
+      sequenceErrorBanner.classList.remove("hidden");
+      canvasFrame.classList.add("detected");
+      hudStatus.textContent = "DETECTED";
+      hudStatus.classList.remove("status-safe", "status-standby");
+      hudStatus.classList.add("status-detected");
+      return;
+    }
+  }
+
+  // 2. Check Level 4 EXIT goal zone reach
+  const exitZone = getLevel2ExitZone(room);
+  if (rectsOverlap(playerBox, exitZone)) {
+    completeLevelFour();
+  }
+}
+
+/**
+ * Draw active, warning, and inactive Level 4 laser beams with distinct visuals.
  */
 function drawLevel4Lasers() {
   level4Lasers.forEach((laser) => {
-    const { x1, y1, x2, y2, id, orientation } = laser;
+    const { x1, y1, x2, y2, id, orientation, state, timer } = laser;
+    const isActive = state === "active";
+    const isWarning = state === "warning";
 
     ctx.save();
-
-    // Outer red laser glow
     ctx.lineCap = "round";
-    ctx.shadowColor = "rgba(255, 46, 76, 0.9)";
-    ctx.shadowBlur = 14;
-    ctx.strokeStyle = "rgba(255, 46, 76, 0.38)";
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
 
-    // Main bright red laser beam
-    ctx.shadowBlur = 8;
-    ctx.strokeStyle = "#ff2e4c";
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+    if (isActive) {
+      // Active laser: bright red outer glow, solid red beam, hot white-pink core
+      ctx.shadowColor = "rgba(255, 46, 76, 0.9)";
+      ctx.shadowBlur = 14;
+      ctx.strokeStyle = "rgba(255, 46, 76, 0.38)";
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
 
-    // Crisp hot core line
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = "#ffd6de";
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+      ctx.shadowBlur = 8;
+      ctx.strokeStyle = "#ff2e4c";
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
 
-    // Laser emitters at both ends
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#ffd6de";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    } else if (isWarning) {
+      // Warning state before firing: pulsing amber dashed sightline
+      const pulseAlpha = 0.55 + Math.sin(timer * 24) * 0.35;
+      ctx.shadowColor = `rgba(255, 184, 0, ${pulseAlpha})`;
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = `rgba(255, 196, 46, ${pulseAlpha})`;
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.shadowBlur = 0;
+    } else {
+      // Inactive laser: faint grey dashed emitter guide line
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.24)";
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Laser emitters at both ends reflect active / warning / inactive state
+    const emitterColor = isActive ? "#ff2e4c" : isWarning ? "#ffb800" : "#475569";
     [
       { ex: x1, ey: y1 },
       { ex: x2, ey: y2 },
     ].forEach(({ ex, ey }) => {
       ctx.fillStyle = "#1b232e";
-      ctx.strokeStyle = "#6c7c93";
+      ctx.strokeStyle = isWarning ? "#ffb800" : "#6c7c93";
       ctx.lineWidth = 1.3;
       traceRoundedRect(ex - 6, ey - 6, 12, 12, 3);
       ctx.fill();
       ctx.stroke();
 
-      ctx.shadowColor = "rgba(255, 46, 76, 0.95)";
-      ctx.shadowBlur = 7;
-      ctx.fillStyle = "#ff2e4c";
+      if (isActive || isWarning) {
+        ctx.shadowColor = emitterColor;
+        ctx.shadowBlur = 7;
+      }
+      ctx.fillStyle = emitterColor;
       ctx.beginPath();
       ctx.arc(ex, ey, 3, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
     });
 
-    // Small laser ID label near the beam midpoint
+    // Small laser ID + state label near the beam midpoint
     const midX = (x1 + x2) / 2;
     const midY = (y1 + y2) / 2;
-    ctx.fillStyle = "#ff8fa3";
+    const labelText = isWarning ? `${id} WARN` : isActive ? id : `${id} OFF`;
+    ctx.fillStyle = isActive ? "#ff8fa3" : isWarning ? "#ffd166" : "#94a3b8";
     ctx.font = '700 8px "Segoe UI", sans-serif';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     if (orientation === "vertical") {
-      ctx.fillText(id, midX + 20, midY);
+      ctx.fillText(labelText, midX + 24, midY);
     } else {
-      ctx.fillText(id, midX, midY - 11);
+      ctx.fillText(labelText, midX, midY - 11);
     }
 
     ctx.restore();
@@ -2308,7 +2547,9 @@ function gameLoop(timestamp) {
         ? sequenceState.isCompleted
         : currentLevel === 2
           ? missionStats.level2Completed
-          : false;
+          : currentLevel === 4
+            ? missionStats.level4ActiveRunCompleted
+            : false;
     if (!levelDone) {
       missionStats.elapsedSeconds += deltaTime;
       updateTimerHUD();
@@ -2320,6 +2561,12 @@ function gameLoop(timestamp) {
       syncBlockersToRoom(room);
       syncPlayerToRoom(room);
       checkLevel2Gameplay(room);
+    } else if (currentLevel === 4) {
+      updateLevel4Lasers(deltaTime);
+      const room = getRoomBounds(rect.width, rect.height);
+      syncLasersToRoom(room);
+      syncPlayerToRoom(room);
+      checkLevel4Gameplay(room);
     } else if (currentLevel === 1 || currentLevel === 3) {
       updateHacking(deltaTime);
     }
@@ -2351,6 +2598,7 @@ function stopGameLoop() {
   hackingState.successTimer = 0;
   sequenceState.errorTimer = 0;
   missionStats.blockerWarningTimer = 0;
+  missionStats.laserWarningTimer = 0;
   hackPrompt.classList.add("hidden");
   hackSuccessBanner.classList.add("hidden");
   sequenceErrorBanner.classList.add("hidden");
@@ -2385,7 +2633,9 @@ function resetLevelState(levelNumber = 1) {
   missionStats.mistakes = 0;
   missionStats.score = 0;
   missionStats.level2Completed = false;
+  missionStats.level4ActiveRunCompleted = false;
   missionStats.blockerWarningTimer = 0;
+  missionStats.laserWarningTimer = 0;
   hackPrompt.classList.add("hidden");
   hackSuccessBanner.classList.add("hidden");
   hackSuccessText.textContent = "CAMERA HACKED SUCCESSFULLY";
@@ -2403,6 +2653,12 @@ function resetLevelState(levelNumber = 1) {
   movingBlockers[1].direction = -1;
   movingBlockers[2].progress = 0.85;
   movingBlockers[2].direction = -1;
+
+  // Reset Level 4 timed lasers cleanly
+  level4Lasers.forEach((laser) => {
+    laser.timer = laser.phaseOffset || 0;
+  });
+  updateLevel4Lasers(0);
 
   updateTimerHUD();
   updateCameraCountsHUD();
@@ -2520,6 +2776,10 @@ function handleNextLevel() {
     startLevel(3);
   } else if (currentLevel === 3) {
     startLevel(4);
+  } else if (currentLevel === 4) {
+    navigationHistory.length = 0;
+    navigationHistory.push("title-screen", "level-select-screen");
+    showScreen("level-select-screen");
   }
 }
 
