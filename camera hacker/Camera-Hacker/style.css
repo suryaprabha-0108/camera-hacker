@@ -439,6 +439,11 @@ body {
   color: #ff8c42;
 }
 
+.hud-value.status-laser {
+  color: var(--accent-red);
+  text-shadow: 0 0 8px rgba(255, 77, 109, 0.55);
+}
+
 .level2-mission-info {
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -449,6 +454,12 @@ body {
   font-weight: 600;
   letter-spacing: 0.04em;
   color: #7dd3fc;
+}
+
+.level4-mission-info {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #ff8fa3;
 }
 
 .hud-back-btn {
