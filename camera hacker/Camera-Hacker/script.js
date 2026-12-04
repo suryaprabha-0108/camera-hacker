@@ -1,8 +1,8 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 18 Script
+   G0331 Camera Hacker - Phase 19 Script
    Manages navigation, HUD controls, Levels 1-4,
-   and Level 5 (Final Mission) 6-camera hacking
-   & sequence validation.
+   and Level 5 (Final Mission) full camera +
+   laser security gameplay & final completion.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -133,7 +133,9 @@ const missionStats = {
   level2Completed: false,
   level3Completed: false,
   level4Completed: false,
+  level5Completed: false,
   level4ActiveRunCompleted: false,
+  level5ActiveRunCompleted: false,
   blockerWarningTimer: 0,
   laserWarningTimer: 0,
 };
@@ -1259,9 +1261,13 @@ function updateSequenceHUD() {
   const sequence = getActiveSequence();
   const total = sequence.length;
   hudSequence.textContent = `${sequenceState.currentIndex} / ${total}`;
-  hudObjectives.textContent = sequenceState.isCompleted
-    ? `${total} / ${total} Done`
-    : `${sequenceState.currentIndex} / ${total} Cams`;
+  if (currentLevel === 5 && sequenceState.isCompleted) {
+    hudObjectives.textContent = "Reach EXIT";
+  } else {
+    hudObjectives.textContent = sequenceState.isCompleted
+      ? `${total} / ${total} Done`
+      : `${sequenceState.currentIndex} / ${total} Cams`;
+  }
 
   if (clueSequenceContainer) {
     clueSequenceContainer.innerHTML = "";
@@ -1366,6 +1372,7 @@ function saveProgress() {
         level5Unlocked: missionStats.level5Unlocked,
         level3Completed: missionStats.level3Completed,
         level4Completed: missionStats.level4Completed,
+        level5Completed: missionStats.level5Completed,
       })
     );
   } catch (error) {
@@ -1387,6 +1394,7 @@ function loadProgress() {
       missionStats.level5Unlocked = Boolean(parsed && parsed.level5Unlocked);
       missionStats.level3Completed = Boolean(parsed && parsed.level3Completed);
       missionStats.level4Completed = Boolean(parsed && parsed.level4Completed);
+      missionStats.level5Completed = Boolean(parsed && parsed.level5Completed);
     }
   } catch (error) {
     missionStats.level2Unlocked = false;
@@ -1395,6 +1403,7 @@ function loadProgress() {
     missionStats.level5Unlocked = false;
     missionStats.level3Completed = false;
     missionStats.level4Completed = false;
+    missionStats.level5Completed = false;
   }
 
   updateLevelSelectionUI();
@@ -1576,6 +1585,42 @@ function completeLevelFour() {
 }
 
 /**
+ * Complete Level 5 once all 6 cameras are hacked in sequence and the final exit is reached.
+ */
+function completeLevelFive() {
+  const allCamerasHacked = level5Cameras.every((cam) => cam.isHacked);
+  if (missionStats.level5ActiveRunCompleted || !sequenceState.isCompleted || !allCamerasHacked) {
+    return;
+  }
+
+  missionStats.level5ActiveRunCompleted = true;
+  missionStats.level5Completed = true;
+  missionStats.score = calculateMissionScore();
+  updateTimerHUD();
+
+  hudObjectives.textContent = "Mission Done";
+  hudStatus.textContent = "COMPLETED";
+  hudStatus.classList.remove("status-detected", "status-standby");
+  hudStatus.classList.add("status-safe");
+  hackPrompt.classList.add("hidden");
+  hackSuccessBanner.classList.add("hidden");
+  sequenceErrorBanner.classList.add("hidden");
+  canvasFrame.classList.remove("detected");
+
+  saveProgress();
+  showVictoryScreen({
+    tag: "FINAL MISSION // SYSTEM BREACHED",
+    title: "FINAL MISSION COMPLETED!",
+    message:
+      "You hacked all 6 security cameras in sequence, navigated the laser grid, and reached the final exit. System infiltration complete!",
+    thirdLabel: "Security Cleared",
+    thirdValue: `${level5Cameras.length} Cams / ${level5Lasers.length} Lasers`,
+    replayLabel: "Replay Level 5",
+    nextLabel: "Select Level",
+  });
+}
+
+/**
  * Find the closest unhacked camera within interaction range of the player.
  */
 function getNearbyHackableCamera() {
@@ -1677,7 +1722,9 @@ function completeHacking() {
       sequenceState.isCompleted = true;
       hackingState.successTimer = 0;
       hackSuccessText.textContent =
-        currentLevel === 5 ? "ALL 6 CAMERAS HACKED!" : "SEQUENCE COMPLETED!";
+        currentLevel === 5
+          ? "ALL 6 CAMERAS HACKED! FINAL EXIT UNLOCKED!"
+          : "SEQUENCE COMPLETED!";
       hackSuccessBanner.classList.remove("hidden");
 
       updateCameraCountsHUD();
@@ -1794,6 +1841,24 @@ function updateAlertUI(detected) {
       hudStatus.classList.add("status-safe");
       canvasFrame.classList.remove("detected");
     }
+    return;
+  }
+
+  if (currentLevel === 5 && missionStats.level5ActiveRunCompleted) {
+    hudStatus.textContent = "COMPLETED";
+    hudStatus.classList.remove("status-detected", "status-standby");
+    hudStatus.classList.add("status-safe");
+    alertBanner.classList.add("hidden");
+    canvasFrame.classList.remove("detected");
+    return;
+  }
+
+  if (currentLevel === 5 && missionStats.laserWarningTimer > 0 && !detected) {
+    alertBanner.classList.add("hidden");
+    hudStatus.textContent = "DETECTED";
+    hudStatus.classList.remove("status-safe", "status-standby");
+    hudStatus.classList.add("status-detected");
+    canvasFrame.classList.add("detected");
     return;
   }
 
@@ -2354,10 +2419,19 @@ function drawLevel4SecurityEnvironment(room) {
 
   // 2. Visible EXIT / FINAL goal pad on right side
   const exit = getLevel2ExitZone(room);
-  const exitColor = isFinalMission ? "#ffd166" : "#00f0ff";
-  ctx.shadowColor = isFinalMission ? "rgba(255, 209, 102, 0.7)" : "rgba(0, 240, 255, 0.65)";
+  const isFinalUnlocked = !isFinalMission || (sequenceState.isCompleted && level5Cameras.every((cam) => cam.isHacked));
+  const exitColor = isFinalMission ? (isFinalUnlocked ? "#ffd166" : "#ff4d6d") : "#00f0ff";
+  ctx.shadowColor = isFinalMission
+    ? isFinalUnlocked
+      ? "rgba(255, 209, 102, 0.75)"
+      : "rgba(255, 77, 109, 0.5)"
+    : "rgba(0, 240, 255, 0.65)";
   ctx.shadowBlur = 12;
-  ctx.fillStyle = isFinalMission ? "rgba(255, 209, 102, 0.18)" : "rgba(0, 240, 255, 0.16)";
+  ctx.fillStyle = isFinalMission
+    ? isFinalUnlocked
+      ? "rgba(255, 209, 102, 0.2)"
+      : "rgba(255, 77, 109, 0.14)"
+    : "rgba(0, 240, 255, 0.16)";
   traceRoundedRect(exit.x, exit.y, exit.width, exit.height, 6);
   ctx.fill();
 
@@ -2368,8 +2442,13 @@ function drawLevel4SecurityEnvironment(room) {
   ctx.shadowBlur = 0;
   ctx.fillStyle = exitColor;
   ctx.font = '800 9px "Segoe UI", sans-serif';
-  ctx.fillText(isFinalMission ? "FINAL" : "EXIT", exit.x + exit.width / 2, exit.y + exit.height / 2 - 7);
-  ctx.fillText(isFinalMission ? "EXIT" : ">>>", exit.x + exit.width / 2, exit.y + exit.height / 2 + 7);
+  if (isFinalMission) {
+    ctx.fillText(isFinalUnlocked ? "FINAL" : "LOCKED", exit.x + exit.width / 2, exit.y + exit.height / 2 - 7);
+    ctx.fillText("EXIT", exit.x + exit.width / 2, exit.y + exit.height / 2 + 7);
+  } else {
+    ctx.fillText("EXIT", exit.x + exit.width / 2, exit.y + exit.height / 2 - 7);
+    ctx.fillText(">>>", exit.x + exit.width / 2, exit.y + exit.height / 2 + 7);
+  }
 
   // 3. Futuristic wall-mounted security control panels
   const panels = isFinalMission
@@ -2419,14 +2498,22 @@ function drawLevel4SecurityEnvironment(room) {
  * Advance timed laser ON/OFF/warning states and clear expired contact warnings.
  */
 function updateLevel4Lasers(deltaTime) {
-  if (currentLevel === 4 && missionStats.laserWarningTimer > 0 && deltaTime > 0) {
+  if ((currentLevel === 4 || currentLevel === 5) && missionStats.laserWarningTimer > 0 && deltaTime > 0) {
     missionStats.laserWarningTimer = Math.max(0, missionStats.laserWarningTimer - deltaTime);
-    if (missionStats.laserWarningTimer === 0 && !missionStats.level4ActiveRunCompleted) {
+    const runDone =
+      currentLevel === 4 ? missionStats.level4ActiveRunCompleted : missionStats.level5ActiveRunCompleted;
+    if (missionStats.laserWarningTimer === 0 && !runDone) {
       sequenceErrorBanner.classList.add("hidden");
-      canvasFrame.classList.remove("detected");
-      hudStatus.textContent = "SAFE";
-      hudStatus.classList.remove("status-detected", "status-standby");
-      hudStatus.classList.add("status-safe");
+      if (currentLevel === 4 || !isPlayerDetected) {
+        canvasFrame.classList.remove("detected");
+        hudStatus.textContent = "SAFE";
+        hudStatus.classList.remove("status-detected", "status-standby");
+        hudStatus.classList.add("status-safe");
+      }
+      if (currentLevel === 5 && sequenceState.isCompleted) {
+        hackSuccessText.textContent = "ALL 6 CAMERAS HACKED! FINAL EXIT UNLOCKED!";
+        hackSuccessBanner.classList.remove("hidden");
+      }
     }
   }
 
@@ -2457,23 +2544,12 @@ function updateLevel4Lasers(deltaTime) {
 }
 
 /**
- * Detect collisions with active Level 4 lasers and check EXIT goal reach.
+ * Shared active laser collision helper for Level 4 and Level 5.
+ * Resets player to start without restarting the level or erasing hacked cameras.
  */
-function checkLevel4Gameplay(room) {
-  if (missionStats.level4ActiveRunCompleted) {
-    return;
-  }
-
-  const playerBox = {
-    x: player.x - player.width * 0.5,
-    y: player.y - player.height * 0.5,
-    width: player.width,
-    height: player.height,
-  };
-
-  // 1. Check active laser beams only (inactive/warning beams do not damage yet)
+function checkActiveLaserHit(room, playerBox, resetRelX, resetRelY) {
   const beamHalfWidth = 3;
-  for (const laser of level4Lasers) {
+  for (const laser of getActiveLasers()) {
     if (!laser.isActive) {
       continue;
     }
@@ -2488,28 +2564,82 @@ function checkLevel4Gameplay(room) {
     if (rectsOverlap(playerBox, laserBox)) {
       missionStats.mistakes += 1;
       keysPressed.clear();
+      cancelHacking();
 
-      // Reset player safely back to the Level 4 START zone without restarting progress
-      player.relX = 0.11;
-      player.relY = 0.5;
+      player.relX = resetRelX;
+      player.relY = resetRelY;
       player.facing = 1;
       syncPlayerToRoom(room);
 
       missionStats.laserWarningTimer = 2.0;
+      hackSuccessBanner.classList.add("hidden");
       sequenceErrorText.textContent = "LASER DETECTED!";
       sequenceErrorBanner.classList.remove("hidden");
       canvasFrame.classList.add("detected");
       hudStatus.textContent = "DETECTED";
       hudStatus.classList.remove("status-safe", "status-standby");
       hudStatus.classList.add("status-detected");
-      return;
+      return true;
     }
   }
 
-  // 2. Check Level 4 EXIT goal zone reach
+  return false;
+}
+
+/**
+ * Detect collisions with active Level 4 lasers and check EXIT goal reach.
+ */
+function checkLevel4Gameplay(room) {
+  if (missionStats.level4ActiveRunCompleted) {
+    return;
+  }
+
+  const playerBox = {
+    x: player.x - player.width * 0.5,
+    y: player.y - player.height * 0.5,
+    width: player.width,
+    height: player.height,
+  };
+
+  if (checkActiveLaserHit(room, playerBox, 0.11, 0.5)) {
+    return;
+  }
+
   const exitZone = getLevel2ExitZone(room);
   if (rectsOverlap(playerBox, exitZone)) {
     completeLevelFour();
+  }
+}
+
+/**
+ * Detect collisions with active Level 5 lasers and enforce Final Exit unlock gate.
+ */
+function checkLevel5Gameplay(room) {
+  if (missionStats.level5ActiveRunCompleted) {
+    return;
+  }
+
+  const playerBox = {
+    x: player.x - player.width * 0.5,
+    y: player.y - player.height * 0.5,
+    width: player.width,
+    height: player.height,
+  };
+
+  if (checkActiveLaserHit(room, playerBox, 0.08, 0.5)) {
+    return;
+  }
+
+  const exitZone = getLevel2ExitZone(room);
+  if (rectsOverlap(playerBox, exitZone)) {
+    const allCamerasHacked = sequenceState.isCompleted && level5Cameras.every((cam) => cam.isHacked);
+    if (allCamerasHacked) {
+      completeLevelFive();
+    } else if (missionStats.laserWarningTimer <= 0) {
+      sequenceState.errorTimer = 1.6;
+      sequenceErrorText.textContent = "FINAL EXIT LOCKED! HACK ALL 6 CAMERAS";
+      sequenceErrorBanner.classList.remove("hidden");
+    }
   }
 }
 
@@ -2863,7 +2993,9 @@ function gameLoop(timestamp) {
           ? missionStats.level2Completed
           : currentLevel === 4
             ? missionStats.level4ActiveRunCompleted
-            : false;
+            : currentLevel === 5
+              ? missionStats.level5ActiveRunCompleted
+              : false;
     if (!levelDone) {
       missionStats.elapsedSeconds += deltaTime;
       updateTimerHUD();
@@ -2884,6 +3016,10 @@ function gameLoop(timestamp) {
     } else if (currentLevel === 5) {
       updateLevel4Lasers(deltaTime);
       updateHacking(deltaTime);
+      const room = getRoomBounds(rect.width, rect.height);
+      syncLasersToRoom(room);
+      syncPlayerToRoom(room);
+      checkLevel5Gameplay(room);
     } else if (currentLevel === 1 || currentLevel === 3) {
       updateHacking(deltaTime);
     }
@@ -2951,6 +3087,7 @@ function resetLevelState(levelNumber = 1) {
   missionStats.score = 0;
   missionStats.level2Completed = false;
   missionStats.level4ActiveRunCompleted = false;
+  missionStats.level5ActiveRunCompleted = false;
   missionStats.blockerWarningTimer = 0;
   missionStats.laserWarningTimer = 0;
   hackPrompt.classList.add("hidden");
@@ -3097,6 +3234,10 @@ function handleNextLevel() {
     startLevel(4);
   } else if (currentLevel === 4) {
     startLevel(5);
+  } else if (currentLevel === 5) {
+    navigationHistory.length = 0;
+    navigationHistory.push("title-screen", "level-select-screen");
+    showScreen("level-select-screen");
   }
 }
 
