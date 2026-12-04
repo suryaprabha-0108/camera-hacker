@@ -1,8 +1,8 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 17 Script
+   G0331 Camera Hacker - Phase 18 Script
    Manages navigation, HUD controls, Levels 1-4,
-   and Level 5 (Final Mission) facility,
-   6-camera & laser security design.
+   and Level 5 (Final Mission) 6-camera hacking
+   & sequence validation.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -1676,7 +1676,8 @@ function completeHacking() {
     if (sequenceState.currentIndex >= activeSequence.length && activeCameras.every((cam) => cam.isHacked)) {
       sequenceState.isCompleted = true;
       hackingState.successTimer = 0;
-      hackSuccessText.textContent = "SEQUENCE COMPLETED!";
+      hackSuccessText.textContent =
+        currentLevel === 5 ? "ALL 6 CAMERAS HACKED!" : "SEQUENCE COMPLETED!";
       hackSuccessBanner.classList.remove("hidden");
 
       updateCameraCountsHUD();
@@ -1685,7 +1686,7 @@ function completeHacking() {
       updateNearbyHackPrompt();
       if (currentLevel === 3) {
         completeLevelThree();
-      } else {
+      } else if (currentLevel === 1) {
         completeLevelOne();
       }
       return;
@@ -1756,15 +1757,6 @@ function updateHacking(deltaTime) {
  * Update HUD Mission Status and alert banner based on detection or completion state.
  */
 function updateAlertUI(detected) {
-  if (currentLevel === 5) {
-    hudStatus.textContent = "SAFE";
-    hudStatus.classList.remove("status-detected", "status-standby");
-    hudStatus.classList.add("status-safe");
-    alertBanner.classList.add("hidden");
-    canvasFrame.classList.remove("detected");
-    return;
-  }
-
   if (currentLevel === 4) {
     if (missionStats.level4ActiveRunCompleted) {
       hudStatus.textContent = "COMPLETED";
@@ -1806,7 +1798,7 @@ function updateAlertUI(detected) {
   }
 
   if (sequenceState.isCompleted) {
-    hudStatus.textContent = "COMPLETED";
+    hudStatus.textContent = currentLevel === 5 ? "SAFE" : "COMPLETED";
     hudStatus.classList.remove("status-detected", "status-standby");
     hudStatus.classList.add("status-safe");
     alertBanner.classList.add("hidden");
@@ -2736,7 +2728,6 @@ function configureLevelHUD() {
       level5MissionInfo.classList.remove("hidden");
     }
 
-    hudObjectives.textContent = "Final Mission";
     hudStatus.textContent = "SAFE";
     hudStatus.classList.remove("status-detected", "status-standby");
     hudStatus.classList.add("status-safe");
@@ -2808,13 +2799,16 @@ function renderCanvas(width, height) {
     syncCamerasToRoom(room);
     syncLasersToRoom(room);
     syncPlayerToRoom(room);
-    hackPrompt.classList.add("hidden");
+    updateNearbyHackPrompt();
+    updateCameraDetection();
+
     drawLevel4SecurityEnvironment(room);
     drawCameraVisionCones(room);
     drawRoomWalls(room);
     drawLevel4Lasers();
     drawPlayer(room);
     drawSecurityCameras();
+    drawHackingEffects();
     return;
   }
 
@@ -2889,6 +2883,7 @@ function gameLoop(timestamp) {
       checkLevel4Gameplay(room);
     } else if (currentLevel === 5) {
       updateLevel4Lasers(deltaTime);
+      updateHacking(deltaTime);
     } else if (currentLevel === 1 || currentLevel === 3) {
       updateHacking(deltaTime);
     }
@@ -3134,7 +3129,11 @@ function handleKeyDown(event) {
     return;
   }
 
-  if (isGameScreenActive && (currentLevel === 1 || currentLevel === 3) && (key === "e" || code === "keye")) {
+  if (
+    isGameScreenActive &&
+    (currentLevel === 1 || currentLevel === 3 || currentLevel === 5) &&
+    (key === "e" || code === "keye")
+  ) {
     event.preventDefault();
     if (event.repeat || hackingState.isHacking) {
       return;
