@@ -1,7 +1,7 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 26 Script
+   G0331 Camera Hacker - Phase 27 Script
    Manages navigation, HUD controls, Levels 1-5,
-   Health/Escape, Timer, Score, Web Audio & Visual FX.
+   Result Screens, Health, Timer, Score & Audio.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -66,11 +66,14 @@ const hackProgressPanel = document.getElementById("hack-progress-panel");
 const hackTargetLabel = document.getElementById("hack-target-label");
 const hackPercentLabel = document.getElementById("hack-percent-label");
 const hackProgressFill = document.getElementById("hack-progress-fill");
+const victoryCard = document.getElementById("victory-card");
 const victoryTag = document.getElementById("victory-tag");
+const victoryLevelName = document.getElementById("victory-level-name");
 const victoryTitle = document.getElementById("victory-title");
 const victoryMessage = document.getElementById("victory-message");
 const victoryTime = document.getElementById("victory-time");
 const victoryScore = document.getElementById("victory-score");
+const victoryLives = document.getElementById("victory-lives");
 const victoryThirdLabel = document.getElementById("victory-third-label");
 const victoryCameras = document.getElementById("victory-cameras");
 const victoryHackBonus = document.getElementById("victory-hack-bonus");
@@ -79,10 +82,15 @@ const victoryLivesBonus = document.getElementById("victory-lives-bonus");
 const victoryTotalScore = document.getElementById("victory-total-score");
 const replayLevelBtn = document.getElementById("replay-level-btn");
 const nextLevelBtn = document.getElementById("next-level-btn");
+const playAgainBtn = document.getElementById("play-again-btn");
 const victoryMenuBtn = document.getElementById("victory-menu-btn");
 const gameOverTag = document.getElementById("game-over-tag");
+const gameOverLevelName = document.getElementById("game-over-level-name");
 const gameOverTitle = document.getElementById("game-over-title");
+const gameOverReason = document.getElementById("game-over-reason");
 const gameOverMessage = document.getElementById("game-over-message");
+const gameOverScore = document.getElementById("game-over-score");
+const gameOverTime = document.getElementById("game-over-time");
 const retryLevelBtn = document.getElementById("retry-level-btn");
 const gameOverMenuBtn = document.getElementById("game-over-menu-btn");
 const exitTitle = document.getElementById("exit-title");
@@ -137,6 +145,25 @@ const LEVEL_TIME_LIMITS = {
   4: 210,
   5: 240,
 };
+const LEVEL_DISPLAY_NAMES = {
+  1: "Level 01: Training Room",
+  2: "Level 02: Moving Blockers",
+  3: "Level 03: Multiple Cameras",
+  4: "Level 04: Laser Security",
+  5: "Level 05: Final Mission",
+};
+
+function getLevelDisplayName(levelNumber = currentLevel) {
+  return LEVEL_DISPLAY_NAMES[levelNumber] || `Level ${String(levelNumber).padStart(2, "0")}`;
+}
+
+function isNextLevelUnlockedFor(levelNumber) {
+  if (levelNumber === 1) return missionStats.level2Unlocked;
+  if (levelNumber === 2) return missionStats.level3Unlocked;
+  if (levelNumber === 3) return missionStats.level4Unlocked;
+  if (levelNumber === 4) return missionStats.level5Unlocked;
+  return false;
+}
 const TIME_WARNING_30_SECONDS = 30;
 const TIME_WARNING_10_SECONDS = 10;
 const TIME_WARNING_BANNER_SECONDS = 2.6;
@@ -1575,18 +1602,13 @@ function triggerTimeUp() {
   syncBackgroundMusic();
   playGameOverSound();
 
-  if (gameOverTag) {
-    gameOverTag.textContent = "TIMER EXPIRED // MISSION ABORTED";
-  }
-  if (gameOverTitle) {
-    gameOverTitle.textContent = "TIME UP!";
-  }
-  if (gameOverMessage) {
-    gameOverMessage.textContent =
-      "Time ran out before you completed the mission. Retry the current level or return to the Main Menu.";
-  }
-
-  navigateTo("game-over-screen");
+  showGameOverScreen({
+    tag: "TIMER EXPIRED // MISSION ABORTED",
+    title: "TIME UP!",
+    reasonLabel: "Reason: Time expired",
+    message:
+      "Time ran out before you completed the mission. Retry the current level or return to the Main Menu.",
+  });
 }
 
 /**
@@ -1865,14 +1887,35 @@ function unlockLevelFive() {
 }
 
 /**
- * Populate and open the Victory screen with score breakdown and total score.
+ * Populate and open the Victory / Mission Accomplished screen with stats, breakdown, and action buttons.
  */
-function showVictoryScreen({ tag, title, message, thirdLabel, thirdValue, replayLabel, nextLabel, breakdown }) {
+function showVictoryScreen({
+  levelNumber = currentLevel,
+  tag,
+  levelName,
+  title,
+  message,
+  thirdLabel,
+  thirdValue,
+  replayLabel,
+  nextLabel,
+  isFinalVictory = false,
+  breakdown,
+}) {
+  if (victoryCard) {
+    victoryCard.classList.toggle("final-victory", Boolean(isFinalVictory));
+  }
+  if (victoryLevelName) {
+    victoryLevelName.textContent = levelName || getLevelDisplayName(levelNumber);
+  }
   victoryTag.textContent = tag;
   victoryTitle.textContent = title;
   victoryMessage.textContent = message;
   victoryTime.textContent = formatTime(missionStats.elapsedSeconds);
   victoryScore.textContent = String(missionStats.score);
+  if (victoryLives) {
+    victoryLives.textContent = `${playerHealth.lives} / ${MAX_LIVES}`;
+  }
   victoryThirdLabel.textContent = thirdLabel;
   victoryCameras.textContent = thirdValue;
   if (victoryHackBonus) {
@@ -1887,8 +1930,24 @@ function showVictoryScreen({ tag, title, message, thirdLabel, thirdValue, replay
   if (victoryTotalScore) {
     victoryTotalScore.textContent = String(breakdown ? breakdown.totalScore : getTotalScore());
   }
-  replayLevelBtn.textContent = replayLabel;
-  nextLevelBtn.textContent = nextLabel;
+
+  const canAdvance = !isFinalVictory && levelNumber < 5 && isNextLevelUnlockedFor(levelNumber);
+  if (isFinalVictory) {
+    nextLevelBtn.classList.add("hidden");
+    replayLevelBtn.classList.add("hidden");
+    if (playAgainBtn) {
+      playAgainBtn.classList.remove("hidden");
+    }
+  } else {
+    nextLevelBtn.classList.toggle("hidden", !canAdvance);
+    nextLevelBtn.textContent = nextLabel || "Next Level";
+    replayLevelBtn.classList.remove("hidden");
+    replayLevelBtn.textContent = replayLabel || "Replay Level";
+    if (playAgainBtn) {
+      playAgainBtn.classList.add("hidden");
+    }
+  }
+  victoryMenuBtn.textContent = "Main Menu";
 
   navigateTo("victory-screen");
 }
@@ -1912,14 +1971,17 @@ function completeLevelOne(completeSoundDelay = 0) {
   saveProgress();
   playLevelCompleteSound(completeSoundDelay);
   showVictoryScreen({
+    levelNumber: 1,
     tag: "TRAINING ROOM // MISSION COMPLETE",
+    levelName: getLevelDisplayName(1),
     title: "LEVEL 1 COMPLETED!",
     message:
       "All 3 security cameras were hacked in the exact required sequence. Level 2: Moving Blockers is now unlocked.",
     thirdLabel: "Cameras Hacked",
     thirdValue: `${securityCameras.length} / ${securityCameras.length}`,
-    replayLabel: "Replay Level 1",
+    replayLabel: "Replay Level",
     nextLabel: "Next Level",
+    isFinalVictory: false,
     breakdown,
   });
 }
@@ -1947,14 +2009,17 @@ function completeLevelTwo() {
   saveProgress();
   playLevelCompleteSound();
   showVictoryScreen({
+    levelNumber: 2,
     tag: "MOVING BLOCKERS // MISSION COMPLETE",
+    levelName: getLevelDisplayName(2),
     title: "LEVEL 2 COMPLETED!",
     message:
       "You avoided all 3 moving security blockers and reached the exit safely. Level 3: Multiple Cameras is now unlocked.",
     thirdLabel: "Blockers Avoided",
     thirdValue: `${movingBlockers.length} / ${movingBlockers.length}`,
-    replayLabel: "Replay Level 2",
+    replayLabel: "Replay Level",
     nextLabel: "Next Level",
+    isFinalVictory: false,
     breakdown,
   });
 }
@@ -1979,14 +2044,17 @@ function completeLevelThree(completeSoundDelay = 0) {
   saveProgress();
   playLevelCompleteSound(completeSoundDelay);
   showVictoryScreen({
+    levelNumber: 3,
     tag: "MULTIPLE CAMERAS // MISSION COMPLETE",
+    levelName: getLevelDisplayName(3),
     title: "LEVEL 3 COMPLETED!",
     message:
       "All 5 security cameras were hacked in the exact required sequence. Level 4: Laser Security is now unlocked.",
     thirdLabel: "Cameras Hacked",
     thirdValue: `${level3Cameras.length} / ${level3Cameras.length}`,
-    replayLabel: "Replay Level 3",
+    replayLabel: "Replay Level",
     nextLabel: "Next Level",
+    isFinalVictory: false,
     breakdown,
   });
 }
@@ -2015,14 +2083,17 @@ function completeLevelFour() {
   saveProgress();
   playLevelCompleteSound();
   showVictoryScreen({
+    levelNumber: 4,
     tag: "LASER SECURITY // MISSION COMPLETE",
-    title: "LEVEL 4 COMPLETED",
+    levelName: getLevelDisplayName(4),
+    title: "LEVEL 4 COMPLETED!",
     message:
       "You safely navigated the laser security room and reached the exit. Level 5: Final Mission is now unlocked.",
     thirdLabel: "Lasers Cleared",
     thirdValue: `${level4Lasers.length} / ${level4Lasers.length}`,
-    replayLabel: "Replay Level 4",
+    replayLabel: "Replay Level",
     nextLabel: "Next Level",
+    isFinalVictory: false,
     breakdown,
   });
 }
@@ -2053,14 +2124,15 @@ function completeLevelFive() {
   saveProgress();
   playFinalMissionCompleteSound();
   showVictoryScreen({
+    levelNumber: 5,
     tag: "FINAL MISSION // SYSTEM BREACHED",
-    title: "FINAL MISSION COMPLETED!",
+    levelName: getLevelDisplayName(5),
+    title: "MISSION ACCOMPLISHED!",
     message:
-      "You hacked all 6 security cameras in sequence, navigated the laser grid, and reached the final exit. System infiltration complete!",
+      "You hacked all 6 security cameras in sequence, navigated the laser grid, and reached the final exit. All security nodes infiltrated!",
     thirdLabel: "Security Cleared",
     thirdValue: `${level5Cameras.length} Cams / ${level5Lasers.length} Lasers`,
-    replayLabel: "Replay Level 5",
-    nextLabel: "Select Level",
+    isFinalVictory: true,
     breakdown,
   });
 }
@@ -2737,22 +2809,46 @@ function updateLivesHUD(animateLoss = false) {
 }
 
 /**
+ * Populate and open the Game Over screen with level name, failure reason, score, and actions.
+ */
+function showGameOverScreen({ tag, title, reasonLabel, message }) {
+  if (gameOverTag) {
+    gameOverTag.textContent = tag;
+  }
+  if (gameOverLevelName) {
+    gameOverLevelName.textContent = getLevelDisplayName(currentLevel);
+  }
+  if (gameOverTitle) {
+    gameOverTitle.textContent = title;
+  }
+  if (gameOverReason) {
+    gameOverReason.textContent = reasonLabel;
+  }
+  if (gameOverMessage) {
+    gameOverMessage.textContent = message;
+  }
+  if (gameOverScore) {
+    gameOverScore.textContent = String(missionStats.score);
+  }
+  if (gameOverTime) {
+    gameOverTime.textContent = formatTime(missionStats.elapsedSeconds);
+  }
+  navigateTo("game-over-screen");
+}
+
+/**
  * Show the Game Over screen when all lives are lost without deleting saved progress.
  */
 function triggerGameOver(reasonText, soundDelaySeconds = 0.24) {
   playerHealth.isGameOver = true;
   syncBackgroundMusic();
   playGameOverSound(soundDelaySeconds);
-  if (gameOverTag) {
-    gameOverTag.textContent = "SECURITY ALERT // CONNECTION TERMINATED";
-  }
-  if (gameOverTitle) {
-    gameOverTitle.textContent = "GAME OVER";
-  }
-  if (gameOverMessage) {
-    gameOverMessage.textContent = `${reasonText} Retry the current level or return to the Main Menu.`;
-  }
-  navigateTo("game-over-screen");
+  showGameOverScreen({
+    tag: "SECURITY ALERT // CONNECTION TERMINATED",
+    title: "GAME OVER",
+    reasonLabel: "Reason: All 3 lives lost",
+    message: `${reasonText} Retry the current level or return to the Main Menu.`,
+  });
 }
 
 /**
@@ -4534,19 +4630,22 @@ function handleReplayCurrentLevel() {
  * Advance to the next unlocked level from the Victory screen.
  */
 function handleNextLevel() {
-  if (currentLevel === 1) {
+  if (currentLevel === 1 && missionStats.level2Unlocked) {
     startLevel(2);
-  } else if (currentLevel === 2) {
+  } else if (currentLevel === 2 && missionStats.level3Unlocked) {
     startLevel(3);
-  } else if (currentLevel === 3) {
+  } else if (currentLevel === 3 && missionStats.level4Unlocked) {
     startLevel(4);
-  } else if (currentLevel === 4) {
+  } else if (currentLevel === 4 && missionStats.level5Unlocked) {
     startLevel(5);
-  } else if (currentLevel === 5) {
-    navigationHistory.length = 0;
-    navigationHistory.push("title-screen", "level-select-screen");
-    showScreen("level-select-screen");
   }
+}
+
+/**
+ * Restart the full mission run from Level 1 after completing Level 5 without erasing saved scores.
+ */
+function handlePlayAgain() {
+  startLevel(1);
 }
 
 /**
@@ -4669,6 +4768,9 @@ if (resumeBtn) {
 }
 replayLevelBtn.addEventListener("click", handleReplayCurrentLevel);
 nextLevelBtn.addEventListener("click", handleNextLevel);
+if (playAgainBtn) {
+  playAgainBtn.addEventListener("click", handlePlayAgain);
+}
 victoryMenuBtn.addEventListener("click", navigateToMainMenu);
 retryLevelBtn.addEventListener("click", handleReplayCurrentLevel);
 gameOverMenuBtn.addEventListener("click", navigateToMainMenu);
