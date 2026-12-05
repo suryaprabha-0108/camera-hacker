@@ -31,6 +31,10 @@
       <div class="panel-card">
         <p class="system-tag">MISSION SELECT // 05 LEVELS</p>
         <h2 id="level-select-title" class="screen-heading">Select Level</h2>
+        <div class="total-score-banner">
+          <span class="total-score-label">Total Score</span>
+          <span id="level-select-total-score" class="total-score-value">0</span>
+        </div>
 
         <div class="level-list" role="list">
           <button class="level-card unlocked" data-level="1" type="button">
@@ -139,6 +143,10 @@
           <div id="hud-stat-timer" class="hud-stat">
             <span class="hud-label">Timer</span>
             <span id="hud-timer" class="hud-value">02:00</span>
+          </div>
+          <div id="hud-stat-score" class="hud-stat">
+            <span class="hud-label">Score</span>
+            <span id="hud-score" class="hud-value status-score">0</span>
           </div>
           <div id="hud-stat-active" class="hud-stat">
             <span class="hud-label">Active Cams</span>
@@ -288,6 +296,24 @@
           <div class="victory-stat-box">
             <span id="victory-third-label" class="victory-stat-label">Cameras Hacked</span>
             <span id="victory-cameras" class="victory-stat-value">3 / 3</span>
+          </div>
+        </div>
+        <div class="victory-breakdown">
+          <div class="breakdown-item">
+            <span class="breakdown-label">Camera Hacking</span>
+            <span id="victory-hack-bonus" class="breakdown-value">+0</span>
+          </div>
+          <div class="breakdown-item">
+            <span class="breakdown-label">Time Bonus</span>
+            <span id="victory-time-bonus" class="breakdown-value">+0</span>
+          </div>
+          <div class="breakdown-item">
+            <span class="breakdown-label">Lives Bonus</span>
+            <span id="victory-lives-bonus" class="breakdown-value">+0</span>
+          </div>
+          <div class="breakdown-item breakdown-total">
+            <span class="breakdown-label">Total Score</span>
+            <span id="victory-total-score" class="breakdown-value">0</span>
           </div>
         </div>
 

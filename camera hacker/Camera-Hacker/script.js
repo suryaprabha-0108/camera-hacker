@@ -1,7 +1,7 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 23 Script
+   G0331 Camera Hacker - Phase 24 Script
    Manages navigation, HUD controls, Levels 1-5,
-   Health/Escape & Countdown Timer System.
+   Health/Escape, Countdown Timer & Score System.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -30,6 +30,8 @@ const pauseOverlay = document.getElementById("pause-overlay");
 const hudLevel = document.getElementById("hud-level");
 const hudTimerStat = document.getElementById("hud-stat-timer");
 const hudTimer = document.getElementById("hud-timer");
+const hudScore = document.getElementById("hud-score");
+const levelSelectTotalScore = document.getElementById("level-select-total-score");
 const hudStatus = document.getElementById("hud-status");
 const hudStatActive = document.getElementById("hud-stat-active");
 const hudStatHacked = document.getElementById("hud-stat-hacked");
@@ -71,6 +73,10 @@ const victoryTime = document.getElementById("victory-time");
 const victoryScore = document.getElementById("victory-score");
 const victoryThirdLabel = document.getElementById("victory-third-label");
 const victoryCameras = document.getElementById("victory-cameras");
+const victoryHackBonus = document.getElementById("victory-hack-bonus");
+const victoryTimeBonus = document.getElementById("victory-time-bonus");
+const victoryLivesBonus = document.getElementById("victory-lives-bonus");
+const victoryTotalScore = document.getElementById("victory-total-score");
 const replayLevelBtn = document.getElementById("replay-level-btn");
 const nextLevelBtn = document.getElementById("next-level-btn");
 const victoryMenuBtn = document.getElementById("victory-menu-btn");
@@ -130,6 +136,11 @@ const LEVEL_TIME_LIMITS = {
 const TIME_WARNING_30_SECONDS = 30;
 const TIME_WARNING_10_SECONDS = 10;
 const TIME_WARNING_BANNER_SECONDS = 2.6;
+const CAMERA_HACK_POINTS = 200;
+const TIME_BONUS_PER_SECOND = 3;
+const LIFE_BONUS_POINTS = 150;
+const CAMERA_CAUGHT_PENALTY = 75;
+const LASER_HIT_PENALTY = 75;
 const CORRECT_CAMERA_SEQUENCE = ["CAM-01", "CAM-03", "CAM-02"];
 const LEVEL3_CAMERA_SEQUENCE = ["CAM-02", "CAM-01", "CAM-04", "CAM-03", "CAM-05"];
 const LEVEL5_CAMERA_SEQUENCE = ["CAM-03", "CAM-01", "CAM-05", "CAM-02", "CAM-06", "CAM-04"];
@@ -178,6 +189,14 @@ const missionStats = {
   isTimeUp: false,
   mistakes: 0,
   score: 0,
+  hackPointsEarned: 0,
+  levelScores: {
+    1: 0,
+    2: 0,
+    3: 0,
+    4: 0,
+    5: 0,
+  },
   level2Unlocked: false,
   level3Unlocked: false,
   level4Unlocked: false,
@@ -1479,13 +1498,70 @@ function updateLevelTimer(deltaTime) {
 }
 
 /**
- * Calculate the player's Level 1 completion score from speed and accuracy.
+ * Update the live HUD score readout.
  */
-function calculateMissionScore() {
-  const baseScore = 1000;
-  const timeBonus = Math.max(0, 500 - Math.floor(missionStats.elapsedSeconds) * 5);
-  const mistakePenalty = missionStats.mistakes * 100;
-  return Math.max(300, baseScore + timeBonus - mistakePenalty);
+function updateScoreHUD() {
+  if (hudScore) {
+    hudScore.textContent = String(missionStats.score);
+  }
+}
+
+/**
+ * Adjust the current level attempt score without ever dropping below zero.
+ */
+function adjustScore(delta) {
+  missionStats.score = Math.max(0, Math.round(missionStats.score + delta));
+  updateScoreHUD();
+}
+
+/**
+ * Compute the sum of saved scores across all 5 levels.
+ */
+function getTotalScore() {
+  let total = 0;
+  for (let level = 1; level <= 5; level += 1) {
+    total += missionStats.levelScores[level] || 0;
+  }
+  return total;
+}
+
+/**
+ * Update Total Score displays on the Level Selection and Victory screens.
+ */
+function updateTotalScoreUI() {
+  const totalScore = getTotalScore();
+  if (levelSelectTotalScore) {
+    levelSelectTotalScore.textContent = String(totalScore);
+  }
+  if (victoryTotalScore) {
+    victoryTotalScore.textContent = String(totalScore);
+  }
+}
+
+/**
+ * Finalize level completion score with camera hacking, remaining time, and lives bonuses.
+ */
+function finalizeLevelScore() {
+  const hackBonus = Math.max(0, Math.round(missionStats.hackPointsEarned));
+  const timeBonus = Math.max(0, Math.round(missionStats.timeRemaining) * TIME_BONUS_PER_SECOND);
+  const livesBonus = Math.max(0, playerHealth.lives * LIFE_BONUS_POINTS);
+  const finalScore = Math.max(0, missionStats.score + timeBonus + livesBonus);
+
+  missionStats.score = finalScore;
+  const previousBest = missionStats.levelScores[currentLevel] || 0;
+  missionStats.levelScores[currentLevel] = Math.max(previousBest, finalScore);
+
+  updateScoreHUD();
+  updateTotalScoreUI();
+  updateLevelSelectionUI();
+
+  return {
+    hackBonus,
+    timeBonus,
+    livesBonus,
+    finalScore,
+    totalScore: getTotalScore(),
+  };
 }
 
 /**
@@ -1517,17 +1593,50 @@ function setLevelCardUnlocked(levelNumber, isUnlocked) {
 }
 
 /**
- * Apply unlocked states to Levels 2-5 from saved progression.
+ * Show or update a level card's saved best score badge when > 0.
+ */
+function setLevelCardScore(levelNumber) {
+  const card = document.querySelector(`.level-card[data-level="${levelNumber}"]`);
+  if (!card) {
+    return;
+  }
+
+  const savedScore = missionStats.levelScores[levelNumber] || 0;
+  let scoreEl = card.querySelector(".level-best-score");
+
+  if (savedScore > 0) {
+    if (!scoreEl) {
+      scoreEl = document.createElement("span");
+      scoreEl.className = "level-best-score";
+      const statusEl = card.querySelector(".level-status");
+      if (statusEl) {
+        card.insertBefore(scoreEl, statusEl);
+      } else {
+        card.appendChild(scoreEl);
+      }
+    }
+    scoreEl.textContent = `Best: ${savedScore}`;
+  } else if (scoreEl) {
+    scoreEl.remove();
+  }
+}
+
+/**
+ * Apply unlocked states and saved scores to Levels 1-5 from saved progression.
  */
 function updateLevelSelectionUI() {
   setLevelCardUnlocked(2, missionStats.level2Unlocked);
   setLevelCardUnlocked(3, missionStats.level3Unlocked);
   setLevelCardUnlocked(4, missionStats.level4Unlocked);
   setLevelCardUnlocked(5, missionStats.level5Unlocked);
+  for (let level = 1; level <= 5; level += 1) {
+    setLevelCardScore(level);
+  }
+  updateTotalScoreUI();
 }
 
 /**
- * Save level unlock and completion progress to localStorage.
+ * Save level unlock, completion, and per-level score progress to localStorage.
  */
 function saveProgress() {
   try {
@@ -1541,6 +1650,13 @@ function saveProgress() {
         level3Completed: missionStats.level3Completed,
         level4Completed: missionStats.level4Completed,
         level5Completed: missionStats.level5Completed,
+        levelScores: {
+          1: missionStats.levelScores[1] || 0,
+          2: missionStats.levelScores[2] || 0,
+          3: missionStats.levelScores[3] || 0,
+          4: missionStats.levelScores[4] || 0,
+          5: missionStats.levelScores[5] || 0,
+        },
       })
     );
   } catch (error) {
@@ -1549,7 +1665,7 @@ function saveProgress() {
 }
 
 /**
- * Load saved level unlock progress from localStorage.
+ * Load saved level unlock and score progress from localStorage.
  */
 function loadProgress() {
   try {
@@ -1563,6 +1679,11 @@ function loadProgress() {
       missionStats.level3Completed = Boolean(parsed && parsed.level3Completed);
       missionStats.level4Completed = Boolean(parsed && parsed.level4Completed);
       missionStats.level5Completed = Boolean(parsed && parsed.level5Completed);
+      const savedScores = parsed && parsed.levelScores ? parsed.levelScores : {};
+      for (let level = 1; level <= 5; level += 1) {
+        const rawScore = Number(savedScores[level]);
+        missionStats.levelScores[level] = Number.isFinite(rawScore) ? Math.max(0, Math.floor(rawScore)) : 0;
+      }
     }
   } catch (error) {
     missionStats.level2Unlocked = false;
@@ -1572,6 +1693,7 @@ function loadProgress() {
     missionStats.level3Completed = false;
     missionStats.level4Completed = false;
     missionStats.level5Completed = false;
+    missionStats.levelScores = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   }
 
   updateLevelSelectionUI();
@@ -1614,9 +1736,9 @@ function unlockLevelFive() {
 }
 
 /**
- * Populate and open the Victory screen for Level 1 or Level 2.
+ * Populate and open the Victory screen with score breakdown and total score.
  */
-function showVictoryScreen({ tag, title, message, thirdLabel, thirdValue, replayLabel, nextLabel }) {
+function showVictoryScreen({ tag, title, message, thirdLabel, thirdValue, replayLabel, nextLabel, breakdown }) {
   victoryTag.textContent = tag;
   victoryTitle.textContent = title;
   victoryMessage.textContent = message;
@@ -1624,6 +1746,18 @@ function showVictoryScreen({ tag, title, message, thirdLabel, thirdValue, replay
   victoryScore.textContent = String(missionStats.score);
   victoryThirdLabel.textContent = thirdLabel;
   victoryCameras.textContent = thirdValue;
+  if (victoryHackBonus) {
+    victoryHackBonus.textContent = `+${breakdown ? breakdown.hackBonus : 0}`;
+  }
+  if (victoryTimeBonus) {
+    victoryTimeBonus.textContent = `+${breakdown ? breakdown.timeBonus : 0}`;
+  }
+  if (victoryLivesBonus) {
+    victoryLivesBonus.textContent = `+${breakdown ? breakdown.livesBonus : 0}`;
+  }
+  if (victoryTotalScore) {
+    victoryTotalScore.textContent = String(breakdown ? breakdown.totalScore : getTotalScore());
+  }
   replayLevelBtn.textContent = replayLabel;
   nextLevelBtn.textContent = nextLabel;
 
@@ -1639,13 +1773,14 @@ function completeLevelOne() {
     return;
   }
 
-  missionStats.score = calculateMissionScore();
+  const breakdown = finalizeLevelScore();
   updateTimerHUD();
   updateCameraCountsHUD();
   updateSequenceHUD();
   updateAlertUI(false);
 
   unlockLevelTwo();
+  saveProgress();
   showVictoryScreen({
     tag: "TRAINING ROOM // MISSION COMPLETE",
     title: "LEVEL 1 COMPLETED!",
@@ -1655,6 +1790,7 @@ function completeLevelOne() {
     thirdValue: `${securityCameras.length} / ${securityCameras.length}`,
     replayLabel: "Replay Level 1",
     nextLabel: "Next Level",
+    breakdown,
   });
 }
 
@@ -1667,7 +1803,7 @@ function completeLevelTwo() {
   }
 
   missionStats.level2Completed = true;
-  missionStats.score = calculateMissionScore();
+  const breakdown = finalizeLevelScore();
   updateTimerHUD();
 
   hudObjectives.textContent = "Exit Reached";
@@ -1678,6 +1814,7 @@ function completeLevelTwo() {
   canvasFrame.classList.remove("detected");
 
   unlockLevelThree();
+  saveProgress();
   showVictoryScreen({
     tag: "MOVING BLOCKERS // MISSION COMPLETE",
     title: "LEVEL 2 COMPLETED!",
@@ -1687,6 +1824,7 @@ function completeLevelTwo() {
     thirdValue: `${movingBlockers.length} / ${movingBlockers.length}`,
     replayLabel: "Replay Level 2",
     nextLabel: "Next Level",
+    breakdown,
   });
 }
 
@@ -1700,13 +1838,14 @@ function completeLevelThree() {
   }
 
   missionStats.level3Completed = true;
-  missionStats.score = calculateMissionScore();
+  const breakdown = finalizeLevelScore();
   updateTimerHUD();
   updateCameraCountsHUD();
   updateSequenceHUD();
   updateAlertUI(false);
 
   unlockLevelFour();
+  saveProgress();
   showVictoryScreen({
     tag: "MULTIPLE CAMERAS // MISSION COMPLETE",
     title: "LEVEL 3 COMPLETED!",
@@ -1716,6 +1855,7 @@ function completeLevelThree() {
     thirdValue: `${level3Cameras.length} / ${level3Cameras.length}`,
     replayLabel: "Replay Level 3",
     nextLabel: "Next Level",
+    breakdown,
   });
 }
 
@@ -1729,7 +1869,7 @@ function completeLevelFour() {
 
   missionStats.level4ActiveRunCompleted = true;
   missionStats.level4Completed = true;
-  missionStats.score = calculateMissionScore();
+  const breakdown = finalizeLevelScore();
   updateTimerHUD();
 
   hudObjectives.textContent = "Exit Reached";
@@ -1740,6 +1880,7 @@ function completeLevelFour() {
   canvasFrame.classList.remove("detected");
 
   unlockLevelFive();
+  saveProgress();
   showVictoryScreen({
     tag: "LASER SECURITY // MISSION COMPLETE",
     title: "LEVEL 4 COMPLETED",
@@ -1749,6 +1890,7 @@ function completeLevelFour() {
     thirdValue: `${level4Lasers.length} / ${level4Lasers.length}`,
     replayLabel: "Replay Level 4",
     nextLabel: "Next Level",
+    breakdown,
   });
 }
 
@@ -1763,7 +1905,7 @@ function completeLevelFive() {
 
   missionStats.level5ActiveRunCompleted = true;
   missionStats.level5Completed = true;
-  missionStats.score = calculateMissionScore();
+  const breakdown = finalizeLevelScore();
   updateTimerHUD();
 
   hudObjectives.textContent = "Mission Done";
@@ -1785,6 +1927,7 @@ function completeLevelFive() {
     thirdValue: `${level5Cameras.length} Cams / ${level5Lasers.length} Lasers`,
     replayLabel: "Replay Level 5",
     nextLabel: "Select Level",
+    breakdown,
   });
 }
 
@@ -1882,10 +2025,12 @@ function completeHacking() {
   const expectedCameraId = activeSequence[sequenceState.currentIndex];
 
   if (target.id === expectedCameraId) {
-    // Correct camera hacked: disable it and advance the sequence
+    // Correct camera hacked: award points, disable it, and advance the sequence
     target.isHacked = true;
     target.isDetecting = false;
     sequenceState.currentIndex += 1;
+    missionStats.hackPointsEarned += CAMERA_HACK_POINTS;
+    adjustScore(CAMERA_HACK_POINTS);
 
     if (sequenceState.currentIndex >= activeSequence.length && activeCameras.every((cam) => cam.isHacked)) {
       sequenceState.isCompleted = true;
@@ -1913,8 +2058,12 @@ function completeHacking() {
       hackSuccessBanner.classList.remove("hidden");
     }
   } else {
-    // Wrong camera hacked: do not count it and reset sequence for retry
+    // Wrong camera hacked: remove earned sequence hack points and reset sequence for retry
     missionStats.mistakes += 1;
+    if (missionStats.hackPointsEarned > 0) {
+      adjustScore(-missionStats.hackPointsEarned);
+      missionStats.hackPointsEarned = 0;
+    }
     sequenceState.currentIndex = 0;
     sequenceState.isCompleted = false;
     activeCameras.forEach((cam) => {
@@ -2055,13 +2204,19 @@ function triggerGameOver(reasonText) {
  * Remove 1 life cleanly (protected by hit cooldown so one collision never takes multiple lives).
  * Returns true if Game Over was triggered.
  */
-function losePlayerLife(reasonText) {
+/**
+ * Remove 1 life and deduct an optional score penalty, clamped safely per collision cooldown.
+ */
+function losePlayerLife(reasonText, scorePenalty = 0) {
   if (playerHealth.isGameOver || playerHealth.hitCooldownTimer > 0) {
     return false;
   }
 
   playerHealth.lives = Math.max(0, playerHealth.lives - 1);
   playerHealth.hitCooldownTimer = LIFE_HIT_COOLDOWN_SECONDS;
+  if (scorePenalty > 0) {
+    adjustScore(-scorePenalty);
+  }
   updateLivesHUD(true);
 
   if (playerHealth.lives <= 0) {
@@ -2154,7 +2309,7 @@ function updateCameraEscapeSystem(deltaTime, room) {
       sequenceErrorBanner.classList.remove("hidden");
       updateAlertUI(false);
 
-      losePlayerLife("Security cameras caught you and drained your last life.");
+      losePlayerLife("Security cameras caught you and drained your last life.", CAMERA_CAUGHT_PENALTY);
     }
   } else if (detectionState.isDetected) {
     // Player escaped all active vision cones before countdown expired
@@ -2979,7 +3134,7 @@ function checkActiveLaserHit(room, playerBox, resetRelX, resetRelY) {
       hudStatus.classList.remove("status-safe", "status-standby");
       hudStatus.classList.add("status-detected");
 
-      losePlayerLife("You hit an active security laser and ran out of lives.");
+      losePlayerLife("You hit an active security laser and ran out of lives.", LASER_HIT_PENALTY);
       return true;
     }
   }
@@ -3529,6 +3684,7 @@ function resetLevelState(levelNumber = 1) {
   missionStats.isTimeUp = false;
   missionStats.mistakes = 0;
   missionStats.score = 0;
+  missionStats.hackPointsEarned = 0;
   if (pauseOverlay) {
     pauseOverlay.classList.add("hidden");
   }
@@ -3583,6 +3739,7 @@ function resetLevelState(levelNumber = 1) {
 
   updateLivesHUD(false);
   updateTimerHUD();
+  updateScoreHUD();
   updateCameraCountsHUD();
   updateSequenceHUD();
   updateAlertUI(false);
