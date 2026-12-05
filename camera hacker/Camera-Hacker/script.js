@@ -4807,6 +4807,13 @@ function handleKeyDown(event) {
       cancelHacking();
       return;
     }
+    if (isGameScreenActive && missionStats.isPaused) {
+      event.preventDefault();
+      if (!event.repeat) {
+        setGamePaused(false);
+      }
+      return;
+    }
     if (!event.repeat) {
       navigateBack();
     }
