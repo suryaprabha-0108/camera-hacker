@@ -67,12 +67,14 @@ body {
   padding: 1.25rem;
   overflow-y: auto;
   background: radial-gradient(circle at center, rgba(5, 8, 15, 0.45), rgba(5, 8, 15, 0.92));
-  transition: opacity 0.3s ease, visibility 0.3s ease;
+  transform: translateY(0) scale(1);
+  transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.28s ease;
 }
 
 /* Class toggled by JavaScript to hide inactive screens */
 .screen.hidden {
   opacity: 0;
+  transform: translateY(8px) scale(0.99);
   visibility: hidden;
   pointer-events: none;
 }
@@ -941,9 +943,11 @@ body {
 .hack-progress-fill {
   width: 0%;
   height: 100%;
-  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-green));
+  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-green), #8cfce0, var(--accent-cyan));
+  background-size: 200% 100%;
   box-shadow: 0 0 12px rgba(0, 255, 157, 0.6);
   transition: width 0.06s linear;
+  animation: hackProgressFlow 1s linear infinite;
 }
 
 .hack-cancel-hint {
@@ -1236,4 +1240,94 @@ body {
 
 .btn-audio.is-muted:hover {
   background: rgba(148, 163, 184, 0.16);
+}
+
+/* =========================================
+   Phase 26: Animations & Visual Effects
+   ========================================= */
+
+@keyframes hackProgressFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes successBannerPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes errorBannerShake {
+  0%,
+  100% {
+    transform: translateX(-50%);
+  }
+  20% {
+    transform: translateX(calc(-50% - 7px));
+  }
+  40% {
+    transform: translateX(calc(-50% + 7px));
+  }
+  60% {
+    transform: translateX(calc(-50% - 4px));
+  }
+  80% {
+    transform: translateX(calc(-50% + 4px));
+  }
+}
+
+@keyframes lifeScreenShake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-5px, 3px, 0);
+  }
+  40% {
+    transform: translate3d(5px, -3px, 0);
+  }
+  60% {
+    transform: translate3d(-3px, -2px, 0);
+  }
+  80% {
+    transform: translate3d(3px, 2px, 0);
+  }
+}
+
+@keyframes gameOverAlertPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 18px rgba(255, 77, 109, 0.42);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 32px rgba(255, 77, 109, 0.78);
+    transform: scale(1.06);
+  }
+}
+
+.hack-success-banner:not(.hidden) {
+  animation: successBannerPop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sequence-error-banner:not(.hidden) {
+  animation: errorBannerShake 0.34s ease-out both;
+}
+
+.canvas-frame.screen-shake {
+  animation: lifeScreenShake 0.3s ease-out both;
+}
+
+#game-over-screen:not(.hidden) .game-over-badge {
+  animation: gameOverAlertPulse 1.6s ease-in-out infinite;
 }

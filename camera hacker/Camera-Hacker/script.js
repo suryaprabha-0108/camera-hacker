@@ -1,7 +1,7 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 25 Script
+   G0331 Camera Hacker - Phase 26 Script
    Manages navigation, HUD controls, Levels 1-5,
-   Health/Escape, Timer, Score & Web Audio System.
+   Health/Escape, Timer, Score, Web Audio & Visual FX.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -105,6 +105,8 @@ const player = {
   height: 36,
   speed: 220, // pixels per second
   facing: 1, // 1 = facing right, -1 = facing left
+  isMoving: false,
+  walkPhase: 0,
 };
 
 // Track currently pressed movement keys
@@ -179,6 +181,16 @@ const audioEngine = {
   musicStep: 0,
   musicMode: null,
   sfxHistory: [],
+};
+
+const visualEffects = {
+  time: 0,
+  hitFlashTimer: 0,
+  hitOriginX: 0,
+  hitOriginY: 0,
+  screenShakeTimer: 0,
+  hackErrorFlashTimer: 0,
+  hackBursts: [],
 };
 
 const hackingState = {
@@ -1077,6 +1089,7 @@ function rectsOverlap(a, b) {
  */
 function updatePlayer(deltaTime, width, height) {
   if (deltaTime <= 0 || width <= 0 || height <= 0 || hackingState.isHacking) {
+    player.isMoving = false;
     return;
   }
 
@@ -1097,8 +1110,12 @@ function updatePlayer(deltaTime, width, height) {
   }
 
   if (moveX === 0 && moveY === 0) {
+    player.isMoving = false;
     return;
   }
+
+  player.isMoving = true;
+  player.walkPhase = (player.walkPhase + deltaTime * 13) % (Math.PI * 2);
 
   // Normalize diagonal input so diagonal speed matches straight movement
   if (moveX !== 0 && moveY !== 0) {
@@ -1190,71 +1207,159 @@ function traceRoundedRect(rx, ry, rw, rh, radius) {
 }
 
 /**
- * Draw the 2D futuristic hacker / security-agent character on the canvas.
+ * Trigger life-loss flash, damage ring, and lightweight screen shake.
+ */
+function triggerLifeLostEffect() {
+  visualEffects.hitFlashTimer = 0.65;
+  visualEffects.hitOriginX = player.x;
+  visualEffects.hitOriginY = player.y;
+  visualEffects.screenShakeTimer = 0.3;
+  if (canvasFrame) {
+    canvasFrame.classList.remove("screen-shake");
+    void canvasFrame.offsetWidth;
+    canvasFrame.classList.add("screen-shake");
+  }
+}
+
+/**
+ * Spawn an expanding cyber burst ring around a camera on hack completion or error.
+ */
+function spawnHackBurst(cam, isSuccess = true) {
+  if (!cam) {
+    return;
+  }
+  if (visualEffects.hackBursts.length >= 8) {
+    visualEffects.hackBursts.shift();
+  }
+  visualEffects.hackBursts.push({
+    x: cam.x,
+    y: cam.y,
+    age: 0,
+    duration: isSuccess ? 0.65 : 0.48,
+    color: isSuccess ? "#00ff9d" : "#ff4d6d",
+    isSuccess,
+  });
+}
+
+/**
+ * Advance lightweight visual animation timers without affecting physics or hitboxes.
+ */
+function updateVisualEffects(deltaTime) {
+  if (deltaTime <= 0) {
+    return;
+  }
+  visualEffects.time = (visualEffects.time + deltaTime) % 10000;
+  if (visualEffects.hitFlashTimer > 0) {
+    visualEffects.hitFlashTimer = Math.max(0, visualEffects.hitFlashTimer - deltaTime);
+  }
+  if (visualEffects.screenShakeTimer > 0) {
+    visualEffects.screenShakeTimer = Math.max(0, visualEffects.screenShakeTimer - deltaTime);
+    if (visualEffects.screenShakeTimer === 0 && canvasFrame) {
+      canvasFrame.classList.remove("screen-shake");
+    }
+  }
+  if (visualEffects.hackErrorFlashTimer > 0) {
+    visualEffects.hackErrorFlashTimer = Math.max(0, visualEffects.hackErrorFlashTimer - deltaTime);
+  }
+
+  for (let i = visualEffects.hackBursts.length - 1; i >= 0; i -= 1) {
+    visualEffects.hackBursts[i].age += deltaTime;
+    if (visualEffects.hackBursts[i].age >= visualEffects.hackBursts[i].duration) {
+      visualEffects.hackBursts.splice(i, 1);
+    }
+  }
+}
+
+/**
+ * Draw the 2D futuristic hacker / security-agent character with idle, walk, and hit animations.
  */
 function drawPlayer(room) {
   syncPlayerToRoom(room);
 
-  const { x, y, width, height, facing } = player;
+  const { x, y, width, height, facing, isMoving, walkPhase } = player;
+  const stride = isMoving ? Math.sin(walkPhase) : 0;
+  const bobY = isMoving ? -Math.abs(stride) * 2.2 : Math.sin(visualEffects.time * 3.2) * 1.15;
+  const hitAlpha = visualEffects.hitFlashTimer > 0 ? Math.min(1, visualEffects.hitFlashTimer / 0.65) : 0;
+
   const headRadius = width * 0.34;
   const bodyWidth = width;
   const bodyHeight = height * 0.56;
   const bodyX = x - bodyWidth / 2;
-  const bodyY = y - height * 0.1;
+  const bodyY = y - height * 0.1 + bobY;
   const headCenterX = x;
   const headCenterY = bodyY - headRadius * 0.65;
 
   ctx.save();
 
-  // 1. Subtle neon blue tactical ground ring under the agent
-  ctx.strokeStyle = "rgba(0, 240, 255, 0.38)";
+  // 0. Expanding life-lost impact ring when hit recently
+  if (hitAlpha > 0) {
+    const ringRadius = 18 + (1 - hitAlpha) * 32;
+    ctx.strokeStyle = `rgba(255, 77, 109, ${hitAlpha * 0.85})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(x, y, ringRadius, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 1. Subtle animated neon tactical ground ring under the agent
+  const ringPulse = isMoving ? 0.52 : 0.34 + 0.12 * Math.sin(visualEffects.time * 4);
+  ctx.strokeStyle = hitAlpha > 0.2 ? `rgba(255, 77, 109, ${0.5 + hitAlpha * 0.4})` : `rgba(0, 240, 255, ${ringPulse})`;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.ellipse(x, bodyY + bodyHeight * 0.88, width * 0.62, width * 0.24, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y - height * 0.1 + bodyHeight * 0.9, width * (0.58 + (isMoving ? Math.abs(stride) * 0.08 : 0)), width * 0.24, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  // 2. Dark stealth outfit body / tactical jacket with neon blue glow
-  ctx.shadowColor = "rgba(0, 240, 255, 0.5)";
+  // 1b. Animated cyber boots showing walking stride
+  const bootY = y - height * 0.1 + bodyHeight * 0.86;
+  const bootOffset = stride * 4.2;
+  ctx.fillStyle = hitAlpha > 0.3 ? "#ff8fa3" : "#00f0ff";
+  ctx.fillRect(x - 6 + bootOffset, bootY - (isMoving ? Math.max(0, stride) * 2 : 0), 4, 4);
+  ctx.fillRect(x + 2 - bootOffset, bootY - (isMoving ? Math.max(0, -stride) * 2 : 0), 4, 4);
+
+  // 2. Dark stealth outfit body / tactical jacket with neon glow (or hit tint)
+  const accentColor = hitAlpha > 0.35 ? "#ff4d6d" : "#00f0ff";
+  ctx.shadowColor = hitAlpha > 0.35 ? "rgba(255, 77, 109, 0.75)" : "rgba(0, 240, 255, 0.5)";
   ctx.shadowBlur = 10;
-  ctx.fillStyle = "#111a2b";
+  ctx.fillStyle = hitAlpha > 0.45 ? "#2e1220" : "#111a2b";
   traceRoundedRect(bodyX, bodyY, bodyWidth, bodyHeight, 6);
   ctx.fill();
 
-  ctx.strokeStyle = "#00f0ff";
+  ctx.strokeStyle = accentColor;
   ctx.lineWidth = 1.6;
   ctx.stroke();
 
   // 3. Neon blue chest seam & hacking wrist node details
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = "rgba(0, 240, 255, 0.75)";
+  ctx.strokeStyle = hitAlpha > 0.35 ? "rgba(255, 143, 163, 0.8)" : "rgba(0, 240, 255, 0.75)";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(x, bodyY + 3);
   ctx.lineTo(x, bodyY + bodyHeight - 4);
   ctx.stroke();
 
-  // Glowing cyber wrist / chest indicator
+  // Glowing cyber wrist / chest indicator (pulses green during hacking)
   const wristX = facing >= 0 ? bodyX + bodyWidth * 0.76 : bodyX + bodyWidth * 0.24;
-  ctx.fillStyle = "#00f0ff";
+  const wristY = bodyY + bodyHeight * 0.45 + (isMoving ? stride * 1.4 : 0);
+  ctx.fillStyle = hackingState.isHacking ? "#00ff9d" : accentColor;
   ctx.beginPath();
-  ctx.arc(wristX, bodyY + bodyHeight * 0.45, Math.max(2, width * 0.08), 0, Math.PI * 2);
+  ctx.arc(wristX, wristY, Math.max(2, width * (hackingState.isHacking ? 0.1 : 0.08)), 0, Math.PI * 2);
   ctx.fill();
 
   // 4. Clearly visible hooded head
-  ctx.shadowColor = "rgba(0, 240, 255, 0.55)";
+  ctx.shadowColor = hitAlpha > 0.35 ? "rgba(255, 77, 109, 0.7)" : "rgba(0, 240, 255, 0.55)";
   ctx.shadowBlur = 8;
-  ctx.fillStyle = "#162236";
+  ctx.fillStyle = hitAlpha > 0.45 ? "#381828" : "#162236";
   ctx.beginPath();
   ctx.arc(headCenterX, headCenterY, headRadius, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = "#00f0ff";
+  ctx.strokeStyle = accentColor;
   ctx.lineWidth = 1.6;
   ctx.stroke();
 
   // 5. Futuristic neon blue cyber visor facing movement direction
   ctx.shadowBlur = 6;
-  ctx.fillStyle = "#00f0ff";
+  ctx.fillStyle = accentColor;
   const visorW = headRadius * 1.15;
   const visorH = Math.max(4, headRadius * 0.46);
   const visorX = facing >= 0 ? headCenterX - visorW * 0.2 : headCenterX - visorW * 0.8;
@@ -1263,7 +1368,7 @@ function drawPlayer(room) {
 
   // Bright visor core highlight
   ctx.shadowBlur = 0;
-  ctx.fillStyle = "#c8fbff";
+  ctx.fillStyle = hitAlpha > 0.35 ? "#ffd6de" : "#c8fbff";
   const coreX = facing >= 0 ? headCenterX : headCenterX - visorW * 0.55;
   ctx.fillRect(coreX, headCenterY - visorH * 0.18, visorW * 0.55, visorH * 0.36);
 
@@ -2074,6 +2179,7 @@ function completeHacking() {
       updateSequenceHUD();
       updateCameraDetection();
       updateNearbyHackPrompt();
+      spawnHackBurst(target, true);
       if (currentLevel === 3) {
         playHackSuccessSound();
         completeLevelThree(0.22);
@@ -2085,6 +2191,7 @@ function completeHacking() {
       }
       return;
     } else {
+      spawnHackBurst(target, true);
       detectionState.escapedMessageTimer = 0;
       hackingState.successTimer = HACK_SUCCESS_DISPLAY_SECONDS;
       hackSuccessText.textContent = "CAMERA HACKED SUCCESSFULLY";
@@ -2093,6 +2200,8 @@ function completeHacking() {
     }
   } else {
     // Wrong camera hacked: remove earned sequence hack points and reset sequence for retry
+    visualEffects.hackErrorFlashTimer = 0.55;
+    spawnHackBurst(target, false);
     missionStats.mistakes += 1;
     if (missionStats.hackPointsEarned > 0) {
       adjustScore(-missionStats.hackPointsEarned);
@@ -2664,6 +2773,7 @@ function losePlayerLife(reasonText, scorePenalty = 0, soundDelaySeconds = 0) {
     adjustScore(-scorePenalty);
   }
   playLifeLostSound(soundDelaySeconds);
+  triggerLifeLostEffect();
   updateLivesHUD(true);
 
   if (playerHealth.lives <= 0) {
@@ -2924,10 +3034,11 @@ function drawCameraVisionCones(room) {
     const startAngle = cam.angle - cam.fov / 2;
     const endAngle = cam.angle + cam.fov / 2;
 
-    // Brighter red glow when this camera detects the player
-    const innerAlpha = cam.isDetecting ? 0.56 : 0.34;
-    const midAlpha = cam.isDetecting ? 0.3 : 0.16;
-    const outerAlpha = cam.isDetecting ? 0.1 : 0.03;
+    // Brighter red glow when this camera detects the player, plus subtle radar scan sweep
+    const detectPulse = cam.isDetecting ? 0.52 + 0.16 * Math.sin(visualEffects.time * 18) : 0.34;
+    const innerAlpha = detectPulse;
+    const midAlpha = cam.isDetecting ? 0.32 : 0.16;
+    const outerAlpha = cam.isDetecting ? 0.11 : 0.03;
 
     const coneGradient = ctx.createRadialGradient(cam.x, cam.y, 6, cam.x, cam.y, cam.range);
     coneGradient.addColorStop(0, `rgba(255, 46, 76, ${innerAlpha})`);
@@ -2941,9 +3052,27 @@ function drawCameraVisionCones(room) {
     ctx.closePath();
     ctx.fill();
 
+    // Sweeping radar scanline ray and pulse arc inside the active camera vision cone
+    const sweepAngle = cam.angle + Math.sin(visualEffects.time * 2.1 + cam.relX * 5) * (cam.fov * 0.44);
+    ctx.strokeStyle = cam.isDetecting ? "rgba(255, 214, 222, 0.72)" : "rgba(255, 130, 152, 0.42)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cam.x, cam.y);
+    ctx.lineTo(cam.x + Math.cos(sweepAngle) * cam.range, cam.y + Math.sin(sweepAngle) * cam.range);
+    ctx.stroke();
+
+    const scanRadius = 12 + ((visualEffects.time * 0.5 + cam.relY) % 1) * Math.max(18, cam.range - 14);
+    ctx.strokeStyle = cam.isDetecting ? "rgba(255, 143, 163, 0.5)" : "rgba(255, 77, 109, 0.24)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cam.x, cam.y, scanRadius, startAngle, endAngle);
+    ctx.stroke();
+
     // Thin edge lines to make the viewing direction clearly readable
-    ctx.strokeStyle = cam.isDetecting ? "rgba(255, 77, 109, 0.85)" : "rgba(255, 77, 109, 0.38)";
-    ctx.lineWidth = cam.isDetecting ? 2 : 1.25;
+    ctx.strokeStyle = cam.isDetecting
+      ? `rgba(255, 110, 134, ${0.72 + 0.28 * Math.sin(visualEffects.time * 18)})`
+      : "rgba(255, 77, 109, 0.38)";
+    ctx.lineWidth = cam.isDetecting ? 2.1 : 1.25;
     ctx.beginPath();
     ctx.moveTo(cam.x, cam.y);
     ctx.lineTo(cam.x + Math.cos(startAngle) * cam.range, cam.y + Math.sin(startAngle) * cam.range);
@@ -2972,61 +3101,78 @@ function drawCameraUnit(cam) {
   ctx.fill();
   ctx.stroke();
 
-  // Dark grey futuristic CCTV housing body
-  ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+  // Dark grey futuristic CCTV housing body (or emerald-tinted when hacked)
+  ctx.shadowColor = cam.isHacked ? "rgba(0, 255, 157, 0.25)" : "rgba(0, 0, 0, 0.55)";
   ctx.shadowBlur = 6;
-  ctx.fillStyle = "#2b3544";
+  ctx.fillStyle = cam.isHacked ? "#122923" : "#2b3544";
   traceRoundedRect(-8, -6.5, 19, 13, 3);
   ctx.fill();
 
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = "#6c7c93";
-  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = cam.isHacked ? "#00ff9d" : cam.isDetecting ? "#ff4d6d" : "#6c7c93";
+  ctx.lineWidth = cam.isDetecting ? 1.8 : 1.3;
   ctx.stroke();
 
   // Top metallic accent plate
-  ctx.fillStyle = "#3c4a5e";
+  ctx.fillStyle = cam.isHacked ? "#1b3d33" : "#3c4a5e";
   ctx.fillRect(-5, -4, 10, 3);
 
   // Front lens barrel
   ctx.fillStyle = "#18202a";
   ctx.fillRect(10, -4.5, 5, 9);
-  ctx.strokeStyle = "#5d6e84";
+  ctx.strokeStyle = cam.isHacked ? "#00ff9d" : "#5d6e84";
   ctx.lineWidth = 1;
   ctx.strokeRect(10, -4.5, 5, 9);
 
-  // Camera lens: green/offline when hacked, glowing red when active
+  // Camera lens: green/offline when hacked, glowing & blinking red when active
   if (cam.isHacked) {
-    ctx.shadowColor = "rgba(0, 255, 157, 0.55)";
-    ctx.shadowBlur = 6;
+    ctx.shadowColor = "rgba(0, 255, 157, 0.65)";
+    ctx.shadowBlur = 7;
     ctx.fillStyle = "#0e3b2c";
     ctx.beginPath();
     ctx.arc(15, 0, 3, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = "#00ff9d";
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Small green indicator light on top of the camera body
+    // Small steady green indicator light on top of the camera body
     ctx.shadowBlur = 7;
     ctx.fillStyle = "#00ff9d";
     ctx.beginPath();
     ctx.arc(-2, -3.5, 2, 0, Math.PI * 2);
     ctx.fill();
   } else {
+    const lensPulse = cam.isDetecting
+      ? 0.72 + 0.28 * Math.sin(visualEffects.time * 20)
+      : 0.65 + 0.35 * Math.sin(visualEffects.time * 5 + cam.relX * 4);
+    const ledOn = cam.isDetecting
+      ? Math.sin(visualEffects.time * 20) > -0.2
+      : Math.sin(visualEffects.time * 4.5 + cam.relY * 5) > -0.25;
+
+    // Detection alert halo ring around camera when actively detecting player
+    if (cam.isDetecting) {
+      const alertRingR = 13 + ((visualEffects.time * 22) % 9);
+      ctx.strokeStyle = `rgba(255, 77, 109, ${0.85 - ((alertRingR - 13) / 9) * 0.75})`;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(2, 0, alertRingR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     // Glowing red camera lens
-    ctx.shadowColor = "rgba(255, 46, 76, 0.9)";
-    ctx.shadowBlur = 8;
-    ctx.fillStyle = "#ff2e4c";
+    ctx.shadowColor = `rgba(255, 46, 76, ${lensPulse})`;
+    ctx.shadowBlur = cam.isDetecting ? 13 : 8 + 3 * lensPulse;
+    ctx.fillStyle = cam.isDetecting ? "#ff4d6d" : "#ff2e4c";
     ctx.beginPath();
-    ctx.arc(15, 0, 3, 0, Math.PI * 2);
+    ctx.arc(15, 0, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Small red indicator light on top of the camera body
-    ctx.shadowBlur = 5;
-    ctx.fillStyle = "#ff5c77";
+    // Blinking red indicator LED on top of the camera body
+    ctx.shadowBlur = ledOn ? 6 : 0;
+    ctx.fillStyle = ledOn ? "#ff5c77" : "#4a1b24";
     ctx.beginPath();
-    ctx.arc(-2, -3.5, 1.8, 0, Math.PI * 2);
+    ctx.arc(-2, -3.5, 1.9, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -3043,20 +3189,41 @@ function drawHackingEffects() {
     ctx.save();
     // Animated data-link beam between agent and target camera
     ctx.strokeStyle = "#00f0ff";
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.2;
     ctx.setLineDash([6, 6]);
-    ctx.lineDashOffset = -hackingState.effectPhase * 10;
+    ctx.lineDashOffset = -hackingState.effectPhase * 12;
     ctx.beginPath();
     ctx.moveTo(player.x, player.y);
     ctx.lineTo(cam.x, cam.y);
     ctx.stroke();
 
+    // Flowing data packet dot along the hacking beam
+    const packetT = (visualEffects.time * 2.4) % 1;
+    const packetX = player.x + (cam.x - player.x) * packetT;
+    const packetY = player.y + (cam.y - player.y) * packetT;
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#00ff9d";
+    ctx.shadowColor = "rgba(0, 255, 157, 0.85)";
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(packetX, packetY, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotating dashed target lock ring around camera
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "rgba(0, 240, 255, 0.55)";
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.arc(cam.x, cam.y, 25, hackingState.effectPhase * 0.4, hackingState.effectPhase * 0.4 + Math.PI * 2);
+    ctx.stroke();
+
     // Circular progress arc around the camera being hacked
     ctx.setLineDash([]);
     ctx.strokeStyle = "#00ff9d";
-    ctx.lineWidth = 2.5;
-    ctx.shadowColor = "rgba(0, 255, 157, 0.7)";
-    ctx.shadowBlur = 8;
+    ctx.lineWidth = 2.8;
+    ctx.shadowColor = "rgba(0, 255, 157, 0.75)";
+    ctx.shadowBlur = 10;
     ctx.beginPath();
     ctx.arc(
       cam.x,
@@ -3069,16 +3236,35 @@ function drawHackingEffects() {
     ctx.restore();
   } else if (hackingState.nearbyCamera) {
     const cam = hackingState.nearbyCamera;
+    const pulseR = 18 + Math.sin(visualEffects.time * 5) * 1.6;
 
     ctx.save();
-    ctx.strokeStyle = "rgba(0, 240, 255, 0.55)";
+    ctx.strokeStyle = "rgba(0, 240, 255, 0.65)";
     ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 4]);
+    ctx.lineDashOffset = -visualEffects.time * 12;
     ctx.beginPath();
-    ctx.arc(cam.x, cam.y, 19, 0, Math.PI * 2);
+    ctx.arc(cam.x, cam.y, pulseR, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
+
+  // Draw expanding hack completion / wrong-sequence burst rings
+  visualEffects.hackBursts.forEach((burst) => {
+    const progress = Math.min(1, burst.age / burst.duration);
+    const alpha = Math.max(0, 1 - progress);
+    const radius = 14 + progress * (burst.isSuccess ? 34 : 26);
+
+    ctx.save();
+    ctx.strokeStyle = burst.isSuccess
+      ? `rgba(0, 255, 157, ${alpha * 0.9})`
+      : `rgba(255, 77, 109, ${alpha * 0.95})`;
+    ctx.lineWidth = burst.isSuccess ? 2.6 : 3;
+    ctx.beginPath();
+    ctx.arc(burst.x, burst.y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  });
 }
 
 /**
@@ -3519,6 +3705,8 @@ function updateLevel4Lasers(deltaTime) {
     if (laser.mode !== "timed") {
       laser.state = "active";
       laser.isActive = true;
+      laser.transitionFactor = 1;
+      laser.offFade = 0;
       return;
     }
 
@@ -3531,12 +3719,19 @@ function updateLevel4Lasers(deltaTime) {
     if (cyclePos < laser.onDuration) {
       laser.state = "active";
       laser.isActive = true;
+      laser.transitionFactor = Math.min(1, 0.45 + (cyclePos / 0.16) * 0.55);
+      laser.offFade = 0;
     } else if (cyclePos >= totalCycle - laser.warningDuration) {
       laser.state = "warning";
       laser.isActive = false;
+      laser.transitionFactor = 0;
+      laser.offFade = 0;
     } else {
       laser.state = "inactive";
       laser.isActive = false;
+      laser.transitionFactor = 0;
+      const elapsedOff = cyclePos - laser.onDuration;
+      laser.offFade = elapsedOff < 0.2 ? Math.max(0, 1 - elapsedOff / 0.2) : 0;
     }
   });
 }
@@ -3656,16 +3851,19 @@ function drawLevel4Lasers() {
     const { x1, y1, x2, y2, id, orientation, state, timer } = laser;
     const isActive = state === "active";
     const isWarning = state === "warning";
+    const ramp = typeof laser.transitionFactor === "number" ? laser.transitionFactor : 1;
+    const offFade = laser.offFade || 0;
 
     ctx.save();
     ctx.lineCap = "round";
 
     if (isActive) {
-      // Active laser: bright red outer glow, solid red beam, hot white-pink core
-      ctx.shadowColor = "rgba(255, 46, 76, 0.9)";
-      ctx.shadowBlur = 14;
-      ctx.strokeStyle = "rgba(255, 46, 76, 0.38)";
-      ctx.lineWidth = 8;
+      // Active laser: pulsing energetic red glow + bright beam + hot core
+      const energyPulse = 0.86 + 0.14 * Math.sin(visualEffects.time * 16 + (laser.phaseOffset || 0));
+      ctx.shadowColor = `rgba(255, 46, 76, ${0.88 * energyPulse})`;
+      ctx.shadowBlur = 14 * energyPulse * ramp;
+      ctx.strokeStyle = `rgba(255, 46, 76, ${0.4 * energyPulse * ramp})`;
+      ctx.lineWidth = (7 + 2 * energyPulse) * ramp;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
@@ -3673,7 +3871,7 @@ function drawLevel4Lasers() {
 
       ctx.shadowBlur = 8;
       ctx.strokeStyle = "#ff2e4c";
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = 3.2 * ramp;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
@@ -3687,13 +3885,14 @@ function drawLevel4Lasers() {
       ctx.lineTo(x2, y2);
       ctx.stroke();
     } else if (isWarning) {
-      // Warning state before firing: pulsing amber dashed sightline
-      const pulseAlpha = 0.55 + Math.sin(timer * 24) * 0.35;
+      // Warning state before firing: bright flashing amber dashed sightline + emitter flare
+      const pulseAlpha = 0.55 + Math.sin(timer * 24) * 0.4;
       ctx.shadowColor = `rgba(255, 184, 0, ${pulseAlpha})`;
-      ctx.shadowBlur = 10;
+      ctx.shadowBlur = 11;
       ctx.strokeStyle = `rgba(255, 196, 46, ${pulseAlpha})`;
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 2.8;
       ctx.setLineDash([7, 5]);
+      ctx.lineDashOffset = -visualEffects.time * 24;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
@@ -3701,6 +3900,15 @@ function drawLevel4Lasers() {
       ctx.setLineDash([]);
       ctx.shadowBlur = 0;
     } else {
+      // Smooth dissipate glow right after turning OFF while laser is safe/inactive
+      if (offFade > 0) {
+        ctx.strokeStyle = `rgba(255, 77, 109, ${offFade * 0.42})`;
+        ctx.lineWidth = 3.2 * offFade;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
       // Inactive laser: faint grey dashed emitter guide line
       ctx.strokeStyle = "rgba(148, 163, 184, 0.24)";
       ctx.lineWidth = 1.4;
@@ -3905,6 +4113,16 @@ function renderCanvas(width, height) {
   ctx.fillStyle = "#03060c";
   ctx.fillRect(0, 0, width, height);
 
+  // Apply lightweight visual-only camera shake when losing a life
+  const shakeActive = visualEffects.screenShakeTimer > 0;
+  ctx.save();
+  if (shakeActive) {
+    const shakeMag = (visualEffects.screenShakeTimer / 0.3) * 4.5;
+    const shakeX = Math.sin(visualEffects.time * 95) * shakeMag;
+    const shakeY = Math.cos(visualEffects.time * 80) * shakeMag * 0.7;
+    ctx.translate(shakeX, shakeY);
+  }
+
   const room = getRoomBounds(width, height);
   drawFloorGrid(room);
 
@@ -3916,6 +4134,7 @@ function renderCanvas(width, height) {
     drawRoomWalls(room);
     drawPlayer(room);
     drawMovingBlockers();
+    ctx.restore();
     return;
   }
 
@@ -3927,6 +4146,7 @@ function renderCanvas(width, height) {
     drawRoomWalls(room);
     drawLevel4Lasers();
     drawPlayer(room);
+    ctx.restore();
     return;
   }
 
@@ -3944,6 +4164,7 @@ function renderCanvas(width, height) {
     drawPlayer(room);
     drawSecurityCameras();
     drawHackingEffects();
+    ctx.restore();
     return;
   }
 
@@ -3963,6 +4184,7 @@ function renderCanvas(width, height) {
   if (currentLevel === 1 || currentLevel === 3) {
     drawHackingEffects();
   }
+  ctx.restore();
 }
 
 /**
@@ -4012,6 +4234,7 @@ function gameLoop(timestamp) {
       if (playerHealth.hitCooldownTimer > 0 && deltaTime > 0) {
         playerHealth.hitCooldownTimer = Math.max(0, playerHealth.hitCooldownTimer - deltaTime);
       }
+      updateVisualEffects(deltaTime);
       updatePlayer(deltaTime, rect.width, rect.height);
       const room = getRoomBounds(rect.width, rect.height);
       if (currentLevel === 2) {
@@ -4117,6 +4340,15 @@ function resetLevelState(levelNumber = 1) {
   player.relX = levelNumber === 5 ? 0.08 : 0.11;
   player.relY = 0.5;
   player.facing = 1;
+  player.isMoving = false;
+  player.walkPhase = 0;
+  visualEffects.hitFlashTimer = 0;
+  visualEffects.screenShakeTimer = 0;
+  visualEffects.hackErrorFlashTimer = 0;
+  visualEffects.hackBursts.length = 0;
+  if (canvasFrame) {
+    canvasFrame.classList.remove("screen-shake");
+  }
   isPlayerDetected = false;
   cancelHacking();
   hackingState.nearbyCamera = null;
