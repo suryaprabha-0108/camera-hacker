@@ -1,7 +1,7 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 27 Script
+   G0331 Camera Hacker - Phase 28 Script
    Manages navigation, HUD controls, Levels 1-5,
-   Result Screens, Health, Timer, Score & Audio.
+   Polish, Result Screens, Health, Timer, Score & Audio.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -218,6 +218,8 @@ const visualEffects = {
   screenShakeTimer: 0,
   hackErrorFlashTimer: 0,
   hackBursts: [],
+  playerTrail: [],
+  trailTimer: 0,
 };
 
 const hackingState = {
@@ -1295,6 +1297,46 @@ function updateVisualEffects(deltaTime) {
       visualEffects.hackBursts.splice(i, 1);
     }
   }
+
+  // Smooth player movement trail ghosts
+  if (player.isMoving && player.x > 0 && player.y > 0) {
+    visualEffects.trailTimer += deltaTime;
+    if (visualEffects.trailTimer >= 0.045) {
+      visualEffects.trailTimer = 0;
+      if (visualEffects.playerTrail.length >= 5) {
+        visualEffects.playerTrail.shift();
+      }
+      visualEffects.playerTrail.push({ x: player.x, y: player.y, age: 0 });
+    }
+  } else {
+    visualEffects.trailTimer = 0;
+  }
+  for (let i = visualEffects.playerTrail.length - 1; i >= 0; i -= 1) {
+    visualEffects.playerTrail[i].age += deltaTime;
+    if (visualEffects.playerTrail[i].age >= 0.22) {
+      visualEffects.playerTrail.splice(i, 1);
+    }
+  }
+
+  // Smooth visual camera head sweeping & player lock-on (without shifting collision cones)
+  if (levelHasCameras()) {
+    getActiveCameras().forEach((cam) => {
+      if (typeof cam.displayAngle !== "number") {
+        cam.displayAngle = cam.angle;
+      }
+      let targetAngle = cam.angle;
+      if (cam.isHacked) {
+        targetAngle = cam.angle + 0.16;
+      } else if (cam.isDetecting) {
+        targetAngle = Math.atan2(player.y - cam.y, player.x - cam.x);
+      } else {
+        targetAngle = cam.angle + Math.sin(visualEffects.time * 2.1 + cam.relX * 5) * (cam.fov * 0.34);
+      }
+      const diff = normalizeAngle(targetAngle - cam.displayAngle);
+      const turnRate = cam.isDetecting ? 12 : 6;
+      cam.displayAngle = normalizeAngle(cam.displayAngle + diff * Math.min(1, deltaTime * turnRate));
+    });
+  }
 }
 
 /**
@@ -1317,6 +1359,15 @@ function drawPlayer(room) {
   const headCenterY = bodyY - headRadius * 0.65;
 
   ctx.save();
+
+  // 0a. Subtle stealth motion afterglow behind moving agent
+  visualEffects.playerTrail.forEach((pt) => {
+    const tAlpha = Math.max(0, 1 - pt.age / 0.22) * 0.22;
+    ctx.fillStyle = `rgba(0, 240, 255, ${tAlpha})`;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, width * 0.32, 0, Math.PI * 2);
+    ctx.fill();
+  });
 
   // 0. Expanding life-lost impact ring when hit recently
   if (hitAlpha > 0) {
@@ -1398,6 +1449,24 @@ function drawPlayer(room) {
   ctx.fillStyle = hitAlpha > 0.35 ? "#ffd6de" : "#c8fbff";
   const coreX = facing >= 0 ? headCenterX : headCenterX - visorW * 0.55;
   ctx.fillRect(coreX, headCenterY - visorH * 0.18, visorW * 0.55, visorH * 0.36);
+
+  // 6. Detection escape urgency arc & alert diamond directly on the agent
+  if (levelHasCameras() && detectionState.isDetected && isPlayerDetected) {
+    const escapeRatio = Math.max(0, Math.min(1, detectionState.escapeRemaining / DETECTION_ESCAPE_SECONDS));
+    const urgencyPulse = 0.65 + 0.35 * Math.sin(visualEffects.time * 18);
+    ctx.strokeStyle = `rgba(255, 46, 76, ${urgencyPulse})`;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(x, y, width * 0.82, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * escapeRatio);
+    ctx.stroke();
+
+    const alertY = headCenterY - headRadius - 10 - Math.abs(Math.sin(visualEffects.time * 10)) * 2.5;
+    ctx.fillStyle = "#ff2e4c";
+    ctx.font = '900 12px "Segoe UI", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("!", x, alertY);
+  }
 
   ctx.restore();
 }
@@ -3184,9 +3253,10 @@ function drawCameraVisionCones(room) {
  * Draw a single futuristic dark-grey CCTV camera rotated toward its view angle.
  */
 function drawCameraUnit(cam) {
+  const drawAngle = typeof cam.displayAngle === "number" ? cam.displayAngle : cam.angle;
   ctx.save();
   ctx.translate(cam.x, cam.y);
-  ctx.rotate(cam.angle);
+  ctx.rotate(drawAngle);
 
   // Mounting joint / base plate behind the camera
   ctx.fillStyle = "#1b232e";
@@ -3491,11 +3561,13 @@ function getLevel2ExitZone(room) {
  */
 function drawLevel2ExitZone(room) {
   const exit = getLevel2ExitZone(room);
+  const pulse = 0.72 + 0.28 * Math.sin(visualEffects.time * 4.2);
+  const arrowOffset = Math.sin(visualEffects.time * 5.5) * 2.2;
 
   ctx.save();
-  ctx.shadowColor = "rgba(0, 255, 157, 0.65)";
-  ctx.shadowBlur = 14;
-  ctx.fillStyle = "rgba(0, 255, 157, 0.16)";
+  ctx.shadowColor = `rgba(0, 255, 157, ${0.65 * pulse})`;
+  ctx.shadowBlur = 12 + 6 * pulse;
+  ctx.fillStyle = `rgba(0, 255, 157, ${0.12 + 0.08 * pulse})`;
   traceRoundedRect(exit.x, exit.y, exit.width, exit.height, 6);
   ctx.fill();
 
@@ -3509,7 +3581,7 @@ function drawLevel2ExitZone(room) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText("GOAL", exit.x + exit.width / 2, exit.y + exit.height / 2 - 7);
-  ctx.fillText(">>>", exit.x + exit.width / 2, exit.y + exit.height / 2 + 7);
+  ctx.fillText(">>>", exit.x + exit.width / 2 + arrowOffset, exit.y + exit.height / 2 + 7);
   ctx.restore();
 }
 
@@ -3980,6 +4052,15 @@ function drawLevel4Lasers() {
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
+
+      // Traveling plasma spark glint along active laser beam
+      const sparkT = (visualEffects.time * 1.9 + (laser.phaseOffset || 0)) % 1;
+      const sparkX = x1 + (x2 - x1) * sparkT;
+      const sparkY = y1 + (y2 - y1) * sparkT;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(sparkX, sparkY, 2.1 * ramp, 0, Math.PI * 2);
+      ctx.fill();
     } else if (isWarning) {
       // Warning state before firing: bright flashing amber dashed sightline + emitter flare
       const pulseAlpha = 0.55 + Math.sin(timer * 24) * 0.4;
@@ -4037,6 +4118,15 @@ function drawLevel4Lasers() {
       ctx.beginPath();
       ctx.arc(ex, ey, 3, 0, Math.PI * 2);
       ctx.fill();
+      if (isWarning) {
+        const warnHaloR = 6 + ((visualEffects.time * 16) % 5);
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = `rgba(255, 184, 0, ${0.75 - ((warnHaloR - 6) / 5) * 0.65})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(ex, ey, warnHaloR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.shadowBlur = 0;
     });
 
@@ -4196,7 +4286,30 @@ function configureLevelHUD() {
 }
 
 /**
- * Render the active 2D security room (Level 1 or Level 2) on the HTML5 Canvas.
+ * Draw a soft pulsing crimson room vignette whenever cameras actively detect the player.
+ */
+function drawDetectionOverlay(room) {
+  if (!levelHasCameras() || !detectionState.isDetected || !isPlayerDetected) {
+    return;
+  }
+  const urgency = 1 - Math.max(0, Math.min(1, detectionState.escapeRemaining / DETECTION_ESCAPE_SECONDS));
+  const pulse = 0.55 + 0.45 * Math.sin(visualEffects.time * (10 + urgency * 12));
+  const edgeAlpha = (0.1 + urgency * 0.14) * pulse;
+
+  ctx.save();
+  ctx.strokeStyle = `rgba(255, 46, 76, ${edgeAlpha * 2.2})`;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(
+    room.x + room.wallThickness + 5,
+    room.y + room.wallThickness + 5,
+    room.width - room.wallThickness * 2 - 10,
+    room.height - room.wallThickness * 2 - 10
+  );
+  ctx.restore();
+}
+
+/**
+ * Render the active 2D security room (Levels 1-5) on the HTML5 Canvas.
  */
 function renderCanvas(width, height) {
   if (width <= 0 || height <= 0) {
@@ -4260,6 +4373,7 @@ function renderCanvas(width, height) {
     drawPlayer(room);
     drawSecurityCameras();
     drawHackingEffects();
+    drawDetectionOverlay(room);
     ctx.restore();
     return;
   }
@@ -4280,6 +4394,7 @@ function renderCanvas(width, height) {
   if (currentLevel === 1 || currentLevel === 3) {
     drawHackingEffects();
   }
+  drawDetectionOverlay(room);
   ctx.restore();
 }
 
@@ -4417,8 +4532,17 @@ function stopGameLoop() {
   hackSuccessBanner.classList.add("hidden");
   sequenceErrorBanner.classList.add("hidden");
   isPlayerDetected = false;
+  visualEffects.hitFlashTimer = 0;
+  visualEffects.screenShakeTimer = 0;
+  visualEffects.hackErrorFlashTimer = 0;
+  visualEffects.hackBursts.length = 0;
+  visualEffects.playerTrail.length = 0;
+  if (canvasFrame) {
+    canvasFrame.classList.remove("screen-shake");
+  }
   [...securityCameras, ...level3Cameras, ...level5Cameras].forEach((cam) => {
     cam.isDetecting = false;
+    cam.displayAngle = cam.angle;
   });
   updateAlertUI(false);
   if (animationFrameId !== null) {
@@ -4442,6 +4566,8 @@ function resetLevelState(levelNumber = 1) {
   visualEffects.screenShakeTimer = 0;
   visualEffects.hackErrorFlashTimer = 0;
   visualEffects.hackBursts.length = 0;
+  visualEffects.playerTrail.length = 0;
+  visualEffects.trailTimer = 0;
   if (canvasFrame) {
     canvasFrame.classList.remove("screen-shake");
   }
@@ -4498,6 +4624,7 @@ function resetLevelState(levelNumber = 1) {
   [...securityCameras, ...level3Cameras, ...level5Cameras].forEach((cam) => {
     cam.isDetecting = false;
     cam.isHacked = false;
+    cam.displayAngle = cam.angle;
   });
 
   // Reset Level 2 blocker positions cleanly
@@ -4568,6 +4695,12 @@ function showScreen(screenId) {
  * Navigate forward to a new screen and record it in history.
  */
 function navigateTo(screenId) {
+  if (
+    (screenId === "victory-screen" || screenId === "game-over-screen") &&
+    navigationHistory[navigationHistory.length - 1] === "game-screen"
+  ) {
+    navigationHistory.pop();
+  }
   const currentScreen = navigationHistory[navigationHistory.length - 1];
   if (currentScreen !== screenId) {
     navigationHistory.push(screenId);

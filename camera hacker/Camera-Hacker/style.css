@@ -656,8 +656,9 @@ body {
 }
 
 .canvas-frame.detected {
-  border-color: rgba(255, 77, 109, 0.75);
-  box-shadow: 0 0 32px rgba(255, 77, 109, 0.35);
+  border-color: rgba(255, 77, 109, 0.85);
+  box-shadow: 0 0 36px rgba(255, 77, 109, 0.42);
+  animation: detectedBorderPulse 0.85s ease-in-out infinite;
 }
 
 .canvas-frame.detected .hack-success-banner,
@@ -1403,4 +1404,55 @@ body {
 
 #game-over-screen:not(.hidden) .game-over-badge {
   animation: gameOverAlertPulse 1.6s ease-in-out infinite;
+}
+
+/* =========================================
+   Phase 28: Gameplay Polish & Visual Upgrades
+   ========================================= */
+
+@keyframes detectedBorderPulse {
+  0%,
+  100% {
+    border-color: rgba(255, 77, 109, 0.72);
+    box-shadow: 0 0 28px rgba(255, 77, 109, 0.32);
+  }
+  50% {
+    border-color: #ff2e4c;
+    box-shadow: 0 0 42px rgba(255, 46, 76, 0.58);
+  }
+}
+
+@keyframes hudReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes statTileIn {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+#game-screen:not(.hidden) .game-hud {
+  animation: hudReveal 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#victory-screen:not(.hidden) .victory-stat-box,
+#game-over-screen:not(.hidden) .game-over-stat-box {
+  animation: statTileIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#victory-screen:not(.hidden) .victory-breakdown {
+  animation: statTileIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
 }
