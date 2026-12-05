@@ -1,7 +1,7 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 28 Script
-   Manages navigation, HUD controls, Levels 1-5,
-   Polish, Result Screens, Health, Timer, Score & Audio.
+   G0331 Camera Hacker - Phase 30 Script
+   Final Release: Levels 1-5, Result Screens,
+   Polish, Performance Cache, Timer, Score & Audio.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -32,6 +32,7 @@ const hudTimerStat = document.getElementById("hud-stat-timer");
 const hudTimer = document.getElementById("hud-timer");
 const hudScore = document.getElementById("hud-score");
 const levelSelectTotalScore = document.getElementById("level-select-total-score");
+const levelSelectLevelsCompleted = document.getElementById("level-select-levels-completed");
 const hudStatus = document.getElementById("hud-status");
 const hudStatActive = document.getElementById("hud-stat-active");
 const hudStatHacked = document.getElementById("hud-stat-hacked");
@@ -80,6 +81,7 @@ const victoryHackBonus = document.getElementById("victory-hack-bonus");
 const victoryTimeBonus = document.getElementById("victory-time-bonus");
 const victoryLivesBonus = document.getElementById("victory-lives-bonus");
 const victoryTotalScore = document.getElementById("victory-total-score");
+const victoryLevelsCompleted = document.getElementById("victory-levels-completed");
 const replayLevelBtn = document.getElementById("replay-level-btn");
 const nextLevelBtn = document.getElementById("next-level-btn");
 const playAgainBtn = document.getElementById("play-again-btn");
@@ -263,6 +265,8 @@ const missionStats = {
   level3Unlocked: false,
   level4Unlocked: false,
   level5Unlocked: false,
+  level1Completed: false,
+  level2CompletedSaved: false,
   level2Completed: false,
   level3Completed: false,
   level4Completed: false,
@@ -807,8 +811,13 @@ function getRoomBounds(width, height) {
   };
 }
 
+const floorGridCache = {
+  canvas: null,
+  key: "",
+};
+
 /**
- * Draw the dark floor and tactical neon grid inside the security room.
+ * Draw the dark floor and tactical neon grid inside the security room (cached offscreen for 60 FPS performance).
  */
 function drawFloorGrid(room) {
   const { x, y, width, height, wallThickness } = room;
@@ -816,83 +825,100 @@ function drawFloorGrid(room) {
   const innerY = y + wallThickness;
   const innerW = width - wallThickness * 2;
   const innerH = height - wallThickness * 2;
+  const cacheW = Math.max(1, Math.ceil(x + width + 2));
+  const cacheH = Math.max(1, Math.ceil(y + height + 2));
+  const cacheKey = `${cacheW}x${cacheH}x${currentLevel}`;
 
-  // Room floor fill
-  ctx.fillStyle = "#070d18";
-  ctx.fillRect(innerX, innerY, innerW, innerH);
-
-  // Clip grid lines cleanly inside the room walls
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(innerX, innerY, innerW, innerH);
-  ctx.clip();
-
-  const minorGrid = 40;
-  const majorGrid = 80;
-
-  // Minor neon blue grid lines
-  ctx.strokeStyle = "rgba(0, 240, 255, 0.09)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let gx = innerX; gx <= innerX + innerW; gx += minorGrid) {
-    ctx.moveTo(gx, innerY);
-    ctx.lineTo(gx, innerY + innerH);
+  if (!floorGridCache.canvas) {
+    floorGridCache.canvas = document.createElement("canvas");
   }
-  for (let gy = innerY; gy <= innerY + innerH; gy += minorGrid) {
-    ctx.moveTo(innerX, gy);
-    ctx.lineTo(innerX + innerW, gy);
-  }
-  ctx.stroke();
 
-  // Major tactical grid lines
-  ctx.strokeStyle = "rgba(0, 240, 255, 0.18)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let gx = innerX; gx <= innerX + innerW; gx += majorGrid) {
-    ctx.moveTo(gx, innerY);
-    ctx.lineTo(gx, innerY + innerH);
-  }
-  for (let gy = innerY; gy <= innerY + innerH; gy += majorGrid) {
-    ctx.moveTo(innerX, gy);
-    ctx.lineTo(innerX + innerW, gy);
-  }
-  ctx.stroke();
+  if (floorGridCache.key !== cacheKey) {
+    floorGridCache.key = cacheKey;
+    floorGridCache.canvas.width = cacheW;
+    floorGridCache.canvas.height = cacheH;
+    const gctx = floorGridCache.canvas.getContext("2d");
 
-  // Subtle neon green dots at grid intersections
-  ctx.fillStyle = "rgba(0, 255, 157, 0.25)";
-  for (let gx = innerX + minorGrid; gx < innerX + innerW; gx += minorGrid) {
-    for (let gy = innerY + minorGrid; gy < innerY + innerH; gy += minorGrid) {
-      ctx.fillRect(gx - 1.5, gy - 1.5, 3, 3);
+    if (gctx) {
+      // Room floor fill
+      gctx.fillStyle = "#070d18";
+      gctx.fillRect(innerX, innerY, innerW, innerH);
+
+      gctx.save();
+      gctx.beginPath();
+      gctx.rect(innerX, innerY, innerW, innerH);
+      gctx.clip();
+
+      const minorGrid = 40;
+      const majorGrid = 80;
+
+      // Minor neon blue grid lines
+      gctx.strokeStyle = "rgba(0, 240, 255, 0.09)";
+      gctx.lineWidth = 1;
+      gctx.beginPath();
+      for (let gx = innerX; gx <= innerX + innerW; gx += minorGrid) {
+        gctx.moveTo(gx, innerY);
+        gctx.lineTo(gx, innerY + innerH);
+      }
+      for (let gy = innerY; gy <= innerY + innerH; gy += minorGrid) {
+        gctx.moveTo(innerX, gy);
+        gctx.lineTo(innerX + innerW, gy);
+      }
+      gctx.stroke();
+
+      // Major tactical grid lines
+      gctx.strokeStyle = "rgba(0, 240, 255, 0.18)";
+      gctx.lineWidth = 1;
+      gctx.beginPath();
+      for (let gx = innerX; gx <= innerX + innerW; gx += majorGrid) {
+        gctx.moveTo(gx, innerY);
+        gctx.lineTo(gx, innerY + innerH);
+      }
+      for (let gy = innerY; gy <= innerY + innerH; gy += majorGrid) {
+        gctx.moveTo(innerX, gy);
+        gctx.lineTo(innerX + innerW, gy);
+      }
+      gctx.stroke();
+
+      // Subtle neon green dots at grid intersections
+      gctx.fillStyle = "rgba(0, 255, 157, 0.25)";
+      for (let gx = innerX + minorGrid; gx < innerX + innerW; gx += minorGrid) {
+        for (let gy = innerY + minorGrid; gy < innerY + innerH; gy += minorGrid) {
+          gctx.fillRect(gx - 1.5, gy - 1.5, 3, 3);
+        }
+      }
+
+      // Subtle floor sector watermark
+      gctx.fillStyle =
+        currentLevel === 2
+          ? "rgba(255, 140, 66, 0.16)"
+          : currentLevel === 3
+            ? "rgba(180, 110, 255, 0.18)"
+            : currentLevel === 4
+              ? "rgba(255, 77, 109, 0.18)"
+              : currentLevel === 5
+                ? "rgba(255, 209, 102, 0.18)"
+                : "rgba(0, 240, 255, 0.16)";
+      gctx.font = `700 ${Math.max(12, Math.min(22, innerW * 0.024))}px "Segoe UI", sans-serif`;
+      gctx.textAlign = "center";
+      gctx.textBaseline = "middle";
+      const sectorText =
+        currentLevel === 2
+          ? "SECTOR 02 // MOVING BLOCKERS"
+          : currentLevel === 3
+            ? "SECTOR 03 // MULTIPLE CAMERAS"
+            : currentLevel === 4
+              ? "SECTOR 04 // LASER SECURITY"
+              : currentLevel === 5
+                ? "SECTOR 05 // FINAL MISSION"
+                : "SECTOR 01 // TRAINING ROOM";
+      gctx.fillText(sectorText, innerX + innerW / 2, innerY + innerH / 2);
+
+      gctx.restore();
     }
   }
 
-  // Subtle floor sector watermark
-  ctx.fillStyle =
-    currentLevel === 2
-      ? "rgba(255, 140, 66, 0.16)"
-      : currentLevel === 3
-        ? "rgba(180, 110, 255, 0.18)"
-        : currentLevel === 4
-          ? "rgba(255, 77, 109, 0.18)"
-          : currentLevel === 5
-            ? "rgba(255, 209, 102, 0.18)"
-            : "rgba(0, 240, 255, 0.16)";
-  ctx.font = `700 ${Math.max(12, Math.min(22, innerW * 0.024))}px "Segoe UI", sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const sectorText =
-    currentLevel === 2
-      ? "SECTOR 02 // MOVING BLOCKERS"
-      : currentLevel === 3
-        ? "SECTOR 03 // MULTIPLE CAMERAS"
-        : currentLevel === 4
-          ? "SECTOR 04 // LASER SECURITY"
-          : currentLevel === 5
-            ? "SECTOR 05 // FINAL MISSION"
-            : "SECTOR 01 // TRAINING ROOM";
-  ctx.fillText(sectorText, innerX + innerW / 2, innerY + innerH / 2);
-
-  ctx.restore();
+  ctx.drawImage(floorGridCache.canvas, 0, 0);
 }
 
 /**
@@ -1746,15 +1772,36 @@ function getTotalScore() {
 }
 
 /**
- * Update Total Score displays on the Level Selection and Victory screens.
+ * Count how many of the 5 security levels have been completed.
+ */
+function getCompletedLevelsCount() {
+  const completedFlags = [
+    missionStats.level1Completed || missionStats.level2Unlocked || (missionStats.levelScores[1] || 0) > 0,
+    missionStats.level2CompletedSaved || missionStats.level3Unlocked || (missionStats.levelScores[2] || 0) > 0,
+    missionStats.level3Completed || missionStats.level4Unlocked || (missionStats.levelScores[3] || 0) > 0,
+    missionStats.level4Completed || missionStats.level5Unlocked || (missionStats.levelScores[4] || 0) > 0,
+    missionStats.level5Completed || (missionStats.levelScores[5] || 0) > 0,
+  ];
+  return completedFlags.filter(Boolean).length;
+}
+
+/**
+ * Update Total Score and Total Levels Completed displays on Level Selection and Victory screens.
  */
 function updateTotalScoreUI() {
   const totalScore = getTotalScore();
+  const completedCount = getCompletedLevelsCount();
   if (levelSelectTotalScore) {
     levelSelectTotalScore.textContent = String(totalScore);
   }
+  if (levelSelectLevelsCompleted) {
+    levelSelectLevelsCompleted.textContent = `${completedCount} / 5 Completed`;
+  }
   if (victoryTotalScore) {
     victoryTotalScore.textContent = String(totalScore);
+  }
+  if (victoryLevelsCompleted) {
+    victoryLevelsCompleted.textContent = `${completedCount} / 5`;
   }
 }
 
@@ -1870,6 +1917,8 @@ function saveProgress() {
         level3Completed: missionStats.level3Completed,
         level4Completed: missionStats.level4Completed,
         level5Completed: missionStats.level5Completed,
+        level1Completed: missionStats.level1Completed,
+        level2CompletedSaved: missionStats.level2CompletedSaved,
         levelScores: {
           1: missionStats.levelScores[1] || 0,
           2: missionStats.levelScores[2] || 0,
@@ -1899,6 +1948,8 @@ function loadProgress() {
       missionStats.level3Completed = Boolean(parsed && parsed.level3Completed);
       missionStats.level4Completed = Boolean(parsed && parsed.level4Completed);
       missionStats.level5Completed = Boolean(parsed && parsed.level5Completed);
+      missionStats.level1Completed = Boolean(parsed && parsed.level1Completed);
+      missionStats.level2CompletedSaved = Boolean(parsed && parsed.level2CompletedSaved);
       const savedScores = parsed && parsed.levelScores ? parsed.levelScores : {};
       for (let level = 1; level <= 5; level += 1) {
         const rawScore = Number(savedScores[level]);
@@ -1910,6 +1961,8 @@ function loadProgress() {
     missionStats.level3Unlocked = false;
     missionStats.level4Unlocked = false;
     missionStats.level5Unlocked = false;
+    missionStats.level1Completed = false;
+    missionStats.level2CompletedSaved = false;
     missionStats.level3Completed = false;
     missionStats.level4Completed = false;
     missionStats.level5Completed = false;
@@ -1999,6 +2052,9 @@ function showVictoryScreen({
   if (victoryTotalScore) {
     victoryTotalScore.textContent = String(breakdown ? breakdown.totalScore : getTotalScore());
   }
+  if (victoryLevelsCompleted) {
+    victoryLevelsCompleted.textContent = `${getCompletedLevelsCount()} / 5`;
+  }
 
   const canAdvance = !isFinalVictory && levelNumber < 5 && isNextLevelUnlockedFor(levelNumber);
   if (isFinalVictory) {
@@ -2030,6 +2086,7 @@ function completeLevelOne(completeSoundDelay = 0) {
     return;
   }
 
+  missionStats.level1Completed = true;
   const breakdown = finalizeLevelScore();
   updateTimerHUD();
   updateCameraCountsHUD();
@@ -2064,6 +2121,7 @@ function completeLevelTwo() {
   }
 
   missionStats.level2Completed = true;
+  missionStats.level2CompletedSaved = true;
   const breakdown = finalizeLevelScore();
   updateTimerHUD();
 
@@ -3471,8 +3529,12 @@ function resizeCanvas() {
   }
 
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.floor(rect.width * dpr);
-  canvas.height = Math.floor(rect.height * dpr);
+  const targetW = Math.floor(rect.width * dpr);
+  const targetH = Math.floor(rect.height * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
 
   // Scale drawing operations so coordinates stay in CSS pixels
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

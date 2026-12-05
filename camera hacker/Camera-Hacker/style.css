@@ -1456,3 +1456,57 @@ body {
 #victory-screen:not(.hidden) .victory-breakdown {
   animation: statTileIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
 }
+
+/* =========================================
+   Phase 30: Final Game Completion Polish
+   ========================================= */
+
+.levels-completed-chip {
+  padding: 0.24rem 0.62rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-green);
+  background: rgba(0, 255, 157, 0.1);
+  border: 1px solid rgba(0, 255, 157, 0.4);
+}
+
+.levels-completed-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: -0.95rem;
+  margin-bottom: 1.45rem;
+  padding: 0.58rem 0.95rem;
+  background: rgba(0, 240, 255, 0.08);
+  border: 1px solid rgba(0, 240, 255, 0.3);
+  border-radius: 9px;
+  animation: statTileIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+.levels-completed-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.levels-completed-value {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--accent-green);
+  font-variant-numeric: tabular-nums;
+}
+
+.victory-card.final-victory .levels-completed-banner {
+  background: rgba(255, 209, 102, 0.1);
+  border-color: rgba(255, 209, 102, 0.48);
+}
+
+.victory-card.final-victory .levels-completed-value {
+  color: #ffd166;
+}
