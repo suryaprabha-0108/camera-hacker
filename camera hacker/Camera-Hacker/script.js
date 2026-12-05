@@ -1,7 +1,7 @@
 /* =========================================
-   G0331 Camera Hacker - Phase 24 Script
+   G0331 Camera Hacker - Phase 25 Script
    Manages navigation, HUD controls, Levels 1-5,
-   Health/Escape, Countdown Timer & Score System.
+   Health/Escape, Timer, Score & Web Audio System.
    ========================================= */
 
 // 1. Grab references to HTML elements
@@ -89,6 +89,8 @@ const exitTitle = document.getElementById("exit-title");
 const exitMessage = document.getElementById("exit-message");
 const backButtons = document.querySelectorAll('[data-action="back"]');
 const levelCards = document.querySelectorAll(".level-card");
+const soundToggleBtns = document.querySelectorAll(".audio-sound-toggle");
+const musicToggleBtns = document.querySelectorAll(".audio-music-toggle");
 
 // Keep track of visited screens so Back always returns to the previous menu
 const navigationHistory = ["title-screen"];
@@ -158,7 +160,26 @@ const playerHealth = {
   isGameOver: false,
 };
 
-let alarmAudioContext = null;
+const AUDIO_STORAGE_KEY = "g0331_camera_hacker_audio";
+const SFX_MASTER_VOLUME = 0.62;
+const MUSIC_MASTER_VOLUME = 0.16;
+
+const audioSettings = {
+  soundEnabled: true,
+  musicEnabled: true,
+};
+
+const audioEngine = {
+  ctx: null,
+  sfxGain: null,
+  musicGain: null,
+  hasUserInteracted: false,
+  sfxCooldowns: {},
+  musicTimerId: null,
+  musicStep: 0,
+  musicMode: null,
+  sfxHistory: [],
+};
 
 const hackingState = {
   isHacking: false,
@@ -1428,6 +1449,7 @@ function setGamePaused(paused) {
   if (pauseBtn) {
     pauseBtn.textContent = missionStats.isPaused ? "Resume" : "Pause";
   }
+  syncBackgroundMusic();
 }
 
 function togglePause() {
@@ -1445,6 +1467,8 @@ function triggerTimeUp() {
   missionStats.isTimeUp = true;
   missionStats.timeRemaining = 0;
   updateTimerHUD();
+  syncBackgroundMusic();
+  playGameOverSound();
 
   if (gameOverTag) {
     gameOverTag.textContent = "TIMER EXPIRED // MISSION ABORTED";
@@ -1767,7 +1791,7 @@ function showVictoryScreen({ tag, title, message, thirdLabel, thirdValue, replay
 /**
  * Complete Level 1 once all 3 cameras are hacked in the correct order.
  */
-function completeLevelOne() {
+function completeLevelOne(completeSoundDelay = 0) {
   const allCamerasHacked = securityCameras.every((cam) => cam.isHacked);
   if (!sequenceState.isCompleted || !allCamerasHacked) {
     return;
@@ -1781,6 +1805,7 @@ function completeLevelOne() {
 
   unlockLevelTwo();
   saveProgress();
+  playLevelCompleteSound(completeSoundDelay);
   showVictoryScreen({
     tag: "TRAINING ROOM // MISSION COMPLETE",
     title: "LEVEL 1 COMPLETED!",
@@ -1815,6 +1840,7 @@ function completeLevelTwo() {
 
   unlockLevelThree();
   saveProgress();
+  playLevelCompleteSound();
   showVictoryScreen({
     tag: "MOVING BLOCKERS // MISSION COMPLETE",
     title: "LEVEL 2 COMPLETED!",
@@ -1831,7 +1857,7 @@ function completeLevelTwo() {
 /**
  * Complete Level 3 once all 5 cameras are hacked in the exact required order.
  */
-function completeLevelThree() {
+function completeLevelThree(completeSoundDelay = 0) {
   const allCamerasHacked = level3Cameras.every((cam) => cam.isHacked);
   if (!sequenceState.isCompleted || !allCamerasHacked) {
     return;
@@ -1846,6 +1872,7 @@ function completeLevelThree() {
 
   unlockLevelFour();
   saveProgress();
+  playLevelCompleteSound(completeSoundDelay);
   showVictoryScreen({
     tag: "MULTIPLE CAMERAS // MISSION COMPLETE",
     title: "LEVEL 3 COMPLETED!",
@@ -1881,6 +1908,7 @@ function completeLevelFour() {
 
   unlockLevelFive();
   saveProgress();
+  playLevelCompleteSound();
   showVictoryScreen({
     tag: "LASER SECURITY // MISSION COMPLETE",
     title: "LEVEL 4 COMPLETED",
@@ -1918,6 +1946,7 @@ function completeLevelFive() {
   canvasFrame.classList.remove("detected");
 
   saveProgress();
+  playFinalMissionCompleteSound();
   showVictoryScreen({
     tag: "FINAL MISSION // SYSTEM BREACHED",
     title: "FINAL MISSION COMPLETED!",
@@ -2046,9 +2075,13 @@ function completeHacking() {
       updateCameraDetection();
       updateNearbyHackPrompt();
       if (currentLevel === 3) {
-        completeLevelThree();
+        playHackSuccessSound();
+        completeLevelThree(0.22);
       } else if (currentLevel === 1) {
-        completeLevelOne();
+        playHackSuccessSound();
+        completeLevelOne(0.22);
+      } else if (currentLevel === 5) {
+        playHackSuccessSound();
       }
       return;
     } else {
@@ -2056,6 +2089,7 @@ function completeHacking() {
       hackingState.successTimer = HACK_SUCCESS_DISPLAY_SECONDS;
       hackSuccessText.textContent = "CAMERA HACKED SUCCESSFULLY";
       hackSuccessBanner.classList.remove("hidden");
+      playHackSuccessSound();
     }
   } else {
     // Wrong camera hacked: remove earned sequence hack points and reset sequence for retry
@@ -2076,6 +2110,7 @@ function completeHacking() {
     sequenceState.errorTimer = SEQUENCE_ERROR_DISPLAY_SECONDS;
     sequenceErrorText.textContent = "WRONG SEQUENCE! TRY AGAIN";
     sequenceErrorBanner.classList.remove("hidden");
+    playHackErrorSound();
   }
 
   updateCameraCountsHUD();
@@ -2125,38 +2160,447 @@ function updateHacking(deltaTime) {
 }
 
 /**
- * Play a brief synthesized alarm tone when camera detection begins, if Web Audio is available.
+ * Lazily create/resume Web Audio API context after user interaction and sync master gains.
  */
-function playDetectionAlarmSound() {
+function ensureAudioContext() {
+  if (!audioEngine.hasUserInteracted) {
+    return null;
+  }
+
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) {
+      return null;
+    }
+
+    if (!audioEngine.ctx) {
+      audioEngine.ctx = new AudioCtx();
+      audioEngine.sfxGain = audioEngine.ctx.createGain();
+      audioEngine.musicGain = audioEngine.ctx.createGain();
+      audioEngine.sfxGain.connect(audioEngine.ctx.destination);
+      audioEngine.musicGain.connect(audioEngine.ctx.destination);
+    }
+
+    if (audioEngine.ctx.state === "suspended") {
+      audioEngine.ctx.resume().catch(() => {});
+    }
+
+    updateMasterVolumes();
+    return audioEngine.ctx;
+  } catch (error) {
+    return null;
+  }
+}
+
+/**
+ * Apply current Sound/Music ON-OFF master gain values cleanly.
+ */
+function updateMasterVolumes() {
+  if (!audioEngine.ctx) {
+    return;
+  }
+  const now = audioEngine.ctx.currentTime;
+  if (audioEngine.sfxGain) {
+    const sfxVol = audioSettings.soundEnabled ? SFX_MASTER_VOLUME : 0;
+    audioEngine.sfxGain.gain.cancelScheduledValues(now);
+    audioEngine.sfxGain.gain.setValueAtTime(sfxVol, now);
+    audioEngine.sfxGain.gain.value = sfxVol;
+  }
+  if (audioEngine.musicGain) {
+    const musicVol = audioSettings.musicEnabled ? MUSIC_MASTER_VOLUME : 0;
+    audioEngine.musicGain.gain.cancelScheduledValues(now);
+    audioEngine.musicGain.gain.setValueAtTime(musicVol, now);
+    audioEngine.musicGain.gain.value = musicVol;
+  }
+}
+
+/**
+ * Mark that the player interacted with the page so browser audio can unlock safely.
+ */
+function unlockAudioFromGesture() {
+  audioEngine.hasUserInteracted = true;
+  ensureAudioContext();
+  syncBackgroundMusic();
+}
+
+/**
+ * Update Sound and Music button labels and styling across Title Screen and HUD.
+ */
+function updateAudioControlsUI() {
+  soundToggleBtns.forEach((btn) => {
+    btn.textContent = audioSettings.soundEnabled ? "Sound: ON" : "Sound: OFF";
+    btn.classList.toggle("is-muted", !audioSettings.soundEnabled);
+    btn.setAttribute("aria-pressed", String(audioSettings.soundEnabled));
+  });
+
+  musicToggleBtns.forEach((btn) => {
+    btn.textContent = audioSettings.musicEnabled ? "Music: ON" : "Music: OFF";
+    btn.classList.toggle("is-muted", !audioSettings.musicEnabled);
+    btn.setAttribute("aria-pressed", String(audioSettings.musicEnabled));
+  });
+}
+
+/**
+ * Persist Sound and Music ON/OFF preferences to localStorage.
+ */
+function saveAudioSettings() {
+  try {
+    window.localStorage.setItem(
+      AUDIO_STORAGE_KEY,
+      JSON.stringify({
+        soundEnabled: audioSettings.soundEnabled,
+        musicEnabled: audioSettings.musicEnabled,
+      })
+    );
+  } catch (error) {
+    // Ignore storage errors if blocked by browser privacy settings
+  }
+}
+
+/**
+ * Restore saved Sound and Music preferences from localStorage on startup.
+ */
+function loadAudioSettings() {
+  try {
+    const raw = window.localStorage.getItem(AUDIO_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      audioSettings.soundEnabled = parsed.soundEnabled !== false;
+      audioSettings.musicEnabled = parsed.musicEnabled !== false;
+    }
+  } catch (error) {
+    audioSettings.soundEnabled = true;
+    audioSettings.musicEnabled = true;
+  }
+
+  updateAudioControlsUI();
+  updateMasterVolumes();
+}
+
+/**
+ * Toggle Sound Effects ON/OFF independently and persist preference.
+ */
+function toggleSoundEnabled() {
+  audioEngine.hasUserInteracted = true;
+  audioSettings.soundEnabled = !audioSettings.soundEnabled;
+  ensureAudioContext();
+  updateMasterVolumes();
+  updateAudioControlsUI();
+  saveAudioSettings();
+  if (audioSettings.soundEnabled) {
+    playButtonClickSound();
+  }
+}
+
+/**
+ * Toggle Background Music ON/OFF independently and persist preference.
+ */
+function toggleMusicEnabled() {
+  audioEngine.hasUserInteracted = true;
+  audioSettings.musicEnabled = !audioSettings.musicEnabled;
+  ensureAudioContext();
+  updateMasterVolumes();
+  updateAudioControlsUI();
+  saveAudioSettings();
+  syncBackgroundMusic();
+  playButtonClickSound();
+}
+
+/**
+ * Gate sound effects by mute state, user interaction, and per-SFX anti-overlap cooldown.
+ */
+function beginSfxPlayback(sfxKey, minCooldownMs = 90) {
+  if (!audioSettings.soundEnabled) {
+    return null;
+  }
+
+  const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const lastAt = audioEngine.sfxCooldowns[sfxKey] || -Infinity;
+  if (nowMs - lastAt < minCooldownMs) {
+    return null;
+  }
+
+  audioEngine.sfxCooldowns[sfxKey] = nowMs;
+  audioEngine.sfxHistory.push({ key: sfxKey, at: nowMs });
+  if (audioEngine.sfxHistory.length > 40) {
+    audioEngine.sfxHistory.shift();
+  }
+
+  return ensureAudioContext();
+}
+
+/**
+ * Play a synthesized multi-note tone sequence routed through the SFX master gain.
+ * Awaits AudioContext.resume() when suspended so short SFX are never dropped.
+ */
+function playSfxNotes(notes, baseDelaySeconds = 0) {
+  const ctxAudio = ensureAudioContext();
+  if (!ctxAudio || !audioEngine.sfxGain || !audioSettings.soundEnabled) {
+    return;
+  }
+
+  const scheduleNotes = () => {
+    if (!audioSettings.soundEnabled || !audioEngine.ctx || !audioEngine.sfxGain) {
       return;
     }
+    try {
+      const baseTime = audioEngine.ctx.currentTime + Math.max(0, baseDelaySeconds);
+      notes.forEach((note) => {
+        const start = baseTime + (note.offset || 0);
+        const duration = Math.max(0.05, note.duration || 0.14);
+        const osc = audioEngine.ctx.createOscillator();
+        const gain = audioEngine.ctx.createGain();
+        osc.type = note.type || "triangle";
+        osc.frequency.setValueAtTime(note.freq, start);
+        if (note.endFreq) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(40, note.endFreq), start + duration);
+        }
 
-    if (!alarmAudioContext) {
-      alarmAudioContext = new AudioCtx();
-    }
-    if (alarmAudioContext.state === "suspended") {
-      alarmAudioContext.resume().catch(() => {});
-    }
+        const peak = Math.min(0.8, Math.max(0.02, note.volume || 0.42));
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(peak, start + Math.min(0.012, duration * 0.22));
+        gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
 
-    const now = alarmAudioContext.currentTime;
-    [880, 660].forEach((freq, idx) => {
-      const osc = alarmAudioContext.createOscillator();
-      const gain = alarmAudioContext.createGain();
-      osc.type = "square";
-      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-      gain.gain.setValueAtTime(0.06, now + idx * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.12);
-      osc.connect(gain);
-      gain.connect(alarmAudioContext.destination);
-      osc.start(now + idx * 0.14);
-      osc.stop(now + idx * 0.14 + 0.12);
-    });
-  } catch (error) {
-    // Ignore audio errors if blocked by browser autoplay rules
+        osc.connect(gain);
+        gain.connect(audioEngine.sfxGain);
+        osc.start(start);
+        osc.stop(start + duration + 0.015);
+      });
+    } catch (error) {
+      // Ignore audio scheduling failures
+    }
+  };
+
+  if (ctxAudio.state === "suspended") {
+    ctxAudio.resume().then(scheduleNotes).catch(() => {});
+  } else {
+    scheduleNotes();
   }
+}
+
+function playButtonClickSound() {
+  if (!beginSfxPlayback("buttonClick", 55)) return;
+  playSfxNotes([{ freq: 740, endFreq: 1020, duration: 0.068, type: "triangle", volume: 0.38 }]);
+}
+
+function playCameraDetectedSound() {
+  if (!beginSfxPlayback("cameraDetected", 450)) return;
+  playSfxNotes([
+    { freq: 620, endFreq: 940, duration: 0.15, type: "triangle", volume: 0.45, offset: 0 },
+  ]);
+}
+
+function playSecurityAlarmSound() {
+  if (!beginSfxPlayback("securityAlarm", 480)) return;
+  playSfxNotes([
+    { freq: 880, duration: 0.14, type: "square", volume: 0.26, offset: 0.03 },
+    { freq: 660, duration: 0.16, type: "square", volume: 0.26, offset: 0.19 },
+  ]);
+}
+
+/**
+ * Play camera detection + security alarm tones once when entering a camera vision cone.
+ */
+function playDetectionAlarmSound() {
+  playCameraDetectedSound();
+  playSecurityAlarmSound();
+}
+
+function playHackSuccessSound() {
+  if (!beginSfxPlayback("hackSuccess", 140)) return;
+  playSfxNotes([
+    { freq: 523.25, duration: 0.095, type: "triangle", volume: 0.45, offset: 0 },
+    { freq: 659.25, duration: 0.095, type: "triangle", volume: 0.45, offset: 0.075 },
+    { freq: 783.99, duration: 0.16, type: "sine", volume: 0.5, offset: 0.15 },
+  ]);
+}
+
+function playHackErrorSound() {
+  if (!beginSfxPlayback("hackError", 240)) return;
+  playSfxNotes([
+    { freq: 245, endFreq: 185, duration: 0.14, type: "sawtooth", volume: 0.34, offset: 0 },
+    { freq: 180, endFreq: 130, duration: 0.18, type: "triangle", volume: 0.42, offset: 0.13 },
+  ]);
+}
+
+function playLaserCollisionSound() {
+  if (!beginSfxPlayback("laserCollision", 320)) return;
+  playSfxNotes([
+    { freq: 980, endFreq: 200, duration: 0.2, type: "sawtooth", volume: 0.36, offset: 0 },
+  ]);
+}
+
+function playLifeLostSound(delaySeconds = 0) {
+  if (!beginSfxPlayback("lifeLost", 320)) return;
+  playSfxNotes(
+    [
+      { freq: 420, endFreq: 260, duration: 0.12, type: "triangle", volume: 0.46, offset: 0 },
+      { freq: 250, endFreq: 150, duration: 0.16, type: "triangle", volume: 0.44, offset: 0.11 },
+    ],
+    delaySeconds
+  );
+}
+
+function playLevelCompleteSound(delaySeconds = 0.06) {
+  if (!beginSfxPlayback("levelComplete", 450)) return;
+  playSfxNotes(
+    [
+      { freq: 523.25, duration: 0.11, type: "triangle", volume: 0.45, offset: 0 },
+      { freq: 659.25, duration: 0.11, type: "triangle", volume: 0.45, offset: 0.09 },
+      { freq: 783.99, duration: 0.12, type: "triangle", volume: 0.48, offset: 0.18 },
+      { freq: 1046.5, duration: 0.28, type: "sine", volume: 0.52, offset: 0.28 },
+    ],
+    delaySeconds
+  );
+}
+
+function playGameOverSound(delaySeconds = 0) {
+  if (!beginSfxPlayback("gameOver", 450)) return;
+  playSfxNotes(
+    [
+      { freq: 392.0, duration: 0.15, type: "triangle", volume: 0.46, offset: 0 },
+      { freq: 311.13, duration: 0.15, type: "triangle", volume: 0.44, offset: 0.14 },
+      { freq: 261.63, duration: 0.17, type: "triangle", volume: 0.42, offset: 0.28 },
+      { freq: 164.81, duration: 0.36, type: "sine", volume: 0.48, offset: 0.44 },
+    ],
+    delaySeconds
+  );
+}
+
+function playFinalMissionCompleteSound() {
+  if (!beginSfxPlayback("finalMissionComplete", 500)) return;
+  playSfxNotes(
+    [
+      { freq: 523.25, duration: 0.12, type: "triangle", volume: 0.46, offset: 0 },
+      { freq: 659.25, duration: 0.12, type: "triangle", volume: 0.46, offset: 0.1 },
+      { freq: 783.99, duration: 0.12, type: "triangle", volume: 0.48, offset: 0.2 },
+      { freq: 987.77, duration: 0.13, type: "triangle", volume: 0.5, offset: 0.3 },
+      { freq: 1046.5, duration: 0.18, type: "sine", volume: 0.52, offset: 0.41 },
+      { freq: 1318.51, duration: 0.38, type: "sine", volume: 0.56, offset: 0.56 },
+    ],
+    0.06
+  );
+}
+
+/**
+ * Play one rhythmic step of calm electronic stealth music (standard vs Final Mission intensity).
+ */
+function playMusicStep() {
+  if (!audioSettings.musicEnabled || !audioEngine.ctx || !audioEngine.musicGain) {
+    return;
+  }
+
+  const ctxAudio = audioEngine.ctx;
+  if (ctxAudio.state === "suspended") {
+    return;
+  }
+
+  const isFinal = audioEngine.musicMode === "final";
+  const step = audioEngine.musicStep % 16;
+  audioEngine.musicStep = (audioEngine.musicStep + 1) % 16;
+
+  // Standard (Levels 1-4): calm Am stealth pulse; Final Mission (Level 5): tense Em pulse
+  const bassPattern = isFinal
+    ? [82.41, 82.41, 0, 98.0, 82.41, 0, 123.47, 110.0, 82.41, 82.41, 0, 130.81, 110.0, 0, 98.0, 73.42]
+    : [110.0, 0, 110.0, 0, 82.41, 0, 110.0, 0, 130.81, 0, 110.0, 0, 98.0, 0, 82.41, 0];
+
+  const arpPattern = isFinal
+    ? [329.63, 0, 392.0, 493.88, 0, 392.0, 440.0, 0, 329.63, 493.88, 0, 523.25, 493.88, 0, 392.0, 369.99]
+    : [329.63, 0, 0, 440.0, 0, 0, 392.0, 0, 523.25, 0, 0, 440.0, 0, 392.0, 0, 0];
+
+  const now = ctxAudio.currentTime;
+  const bassFreq = bassPattern[step];
+  const arpFreq = arpPattern[step];
+
+  try {
+    if (bassFreq > 0) {
+      const bassOsc = ctxAudio.createOscillator();
+      const filter = ctxAudio.createBiquadFilter();
+      const gain = ctxAudio.createGain();
+      bassOsc.type = isFinal ? "sawtooth" : "triangle";
+      bassOsc.frequency.setValueAtTime(bassFreq, now);
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(isFinal ? 360 : 240, now);
+
+      const dur = isFinal ? 0.21 : 0.28;
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(isFinal ? 0.24 : 0.19, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      bassOsc.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioEngine.musicGain);
+      bassOsc.start(now);
+      bassOsc.stop(now + dur + 0.02);
+    }
+
+    if (arpFreq > 0) {
+      const arpOsc = ctxAudio.createOscillator();
+      const gain = ctxAudio.createGain();
+      arpOsc.type = "sine";
+      arpOsc.frequency.setValueAtTime(arpFreq, now);
+
+      const dur = isFinal ? 0.19 : 0.25;
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(isFinal ? 0.13 : 0.1, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      arpOsc.connect(gain);
+      gain.connect(audioEngine.musicGain);
+      arpOsc.start(now);
+      arpOsc.stop(now + dur + 0.02);
+    }
+  } catch (error) {
+    // Ignore music step errors
+  }
+}
+
+/**
+ * Stop the background music sequencer cleanly without losing step state unnecessarily.
+ */
+function stopBackgroundMusic() {
+  if (audioEngine.musicTimerId !== null) {
+    window.clearInterval(audioEngine.musicTimerId);
+    audioEngine.musicTimerId = null;
+  }
+  audioEngine.musicMode = null;
+}
+
+/**
+ * Start or switch background music only when gameplay state or intensity changes.
+ */
+function syncBackgroundMusic() {
+  const shouldPlay =
+    audioSettings.musicEnabled &&
+    audioEngine.hasUserInteracted &&
+    isGameScreenActive &&
+    !missionStats.isPaused &&
+    !playerHealth.isGameOver &&
+    !missionStats.isTimeUp &&
+    !document.hidden;
+
+  if (!shouldPlay) {
+    stopBackgroundMusic();
+    return;
+  }
+
+  const targetMode = currentLevel === 5 ? "final" : "standard";
+  if (audioEngine.musicTimerId !== null && audioEngine.musicMode === targetMode) {
+    // Already playing in the active intensity mode: do not restart unnecessarily
+    return;
+  }
+
+  stopBackgroundMusic();
+  const ctxAudio = ensureAudioContext();
+  if (!ctxAudio) {
+    return;
+  }
+
+  audioEngine.musicMode = targetMode;
+  audioEngine.musicStep = 0;
+  const stepMs = targetMode === "final" ? 245 : 320;
+  playMusicStep();
+  audioEngine.musicTimerId = window.setInterval(playMusicStep, stepMs);
 }
 
 /**
@@ -2186,8 +2630,10 @@ function updateLivesHUD(animateLoss = false) {
 /**
  * Show the Game Over screen when all lives are lost without deleting saved progress.
  */
-function triggerGameOver(reasonText) {
+function triggerGameOver(reasonText, soundDelaySeconds = 0.24) {
   playerHealth.isGameOver = true;
+  syncBackgroundMusic();
+  playGameOverSound(soundDelaySeconds);
   if (gameOverTag) {
     gameOverTag.textContent = "SECURITY ALERT // CONNECTION TERMINATED";
   }
@@ -2207,7 +2653,7 @@ function triggerGameOver(reasonText) {
 /**
  * Remove 1 life and deduct an optional score penalty, clamped safely per collision cooldown.
  */
-function losePlayerLife(reasonText, scorePenalty = 0) {
+function losePlayerLife(reasonText, scorePenalty = 0, soundDelaySeconds = 0) {
   if (playerHealth.isGameOver || playerHealth.hitCooldownTimer > 0) {
     return false;
   }
@@ -2217,10 +2663,11 @@ function losePlayerLife(reasonText, scorePenalty = 0) {
   if (scorePenalty > 0) {
     adjustScore(-scorePenalty);
   }
+  playLifeLostSound(soundDelaySeconds);
   updateLivesHUD(true);
 
   if (playerHealth.lives <= 0) {
-    triggerGameOver(reasonText);
+    triggerGameOver(reasonText, soundDelaySeconds + 0.24);
     return true;
   }
 
@@ -2308,8 +2755,9 @@ function updateCameraEscapeSystem(deltaTime, room) {
       sequenceErrorText.textContent = "SECURITY CAUGHT YOU!";
       sequenceErrorBanner.classList.remove("hidden");
       updateAlertUI(false);
+      playSecurityAlarmSound();
 
-      losePlayerLife("Security cameras caught you and drained your last life.", CAMERA_CAUGHT_PENALTY);
+      losePlayerLife("Security cameras caught you and drained your last life.", CAMERA_CAUGHT_PENALTY, 0.18);
     }
   } else if (detectionState.isDetected) {
     // Player escaped all active vision cones before countdown expired
@@ -3133,8 +3581,9 @@ function checkActiveLaserHit(room, playerBox, resetRelX, resetRelY) {
       hudStatus.textContent = "DETECTED";
       hudStatus.classList.remove("status-safe", "status-standby");
       hudStatus.classList.add("status-detected");
+      playLaserCollisionSound();
 
-      losePlayerLife("You hit an active security laser and ran out of lives.", LASER_HIT_PENALTY);
+      losePlayerLife("You hit an active security laser and ran out of lives.", LASER_HIT_PENALTY, 0.14);
       return true;
     }
   }
@@ -3774,14 +4223,16 @@ function showScreen(screenId) {
     resetExitScreen();
   }
 
-  // Start or stop the game loop depending on whether the game area is visible
+  // Start or stop the game loop and background music depending on whether the game area is visible
   if (screenId === "game-screen") {
     resizeCanvas();
     window.requestAnimationFrame(resizeCanvas);
     startGameLoop();
+    syncBackgroundMusic();
     canvas.focus({ preventScroll: true });
   } else {
     stopGameLoop();
+    syncBackgroundMusic();
   }
 }
 
@@ -3880,6 +4331,9 @@ function handleConfirmExit() {
  * Track keyboard controls for movement, E-key camera hacking, and ESC cancel/back.
  */
 function handleKeyDown(event) {
+  if (!audioEngine.hasUserInteracted || (audioEngine.ctx && audioEngine.ctx.state === "suspended")) {
+    unlockAudioFromGesture();
+  }
   const key = (event.key || "").toLowerCase();
   const code = (event.code || "").toLowerCase();
 
@@ -3995,6 +4449,33 @@ levelCards.forEach((card) => {
   card.addEventListener("click", handleLevelSelect);
 });
 
+soundToggleBtns.forEach((btn) => {
+  btn.addEventListener("click", toggleSoundEnabled);
+});
+
+musicToggleBtns.forEach((btn) => {
+  btn.addEventListener("click", toggleMusicEnabled);
+});
+
+document.addEventListener("click", (event) => {
+  const clickedBtn = event.target && event.target.closest ? event.target.closest("button") : null;
+  if (!clickedBtn || clickedBtn.disabled || clickedBtn.classList.contains("audio-sound-toggle") || clickedBtn.classList.contains("audio-music-toggle")) {
+    return;
+  }
+  unlockAudioFromGesture();
+  playButtonClickSound();
+});
+
+function handleGestureAudioRecovery() {
+  if (!audioEngine.hasUserInteracted || (audioEngine.ctx && audioEngine.ctx.state === "suspended")) {
+    unlockAudioFromGesture();
+  }
+}
+
+window.addEventListener("pointerdown", handleGestureAudioRecovery);
+window.addEventListener("keydown", handleGestureAudioRecovery);
+document.addEventListener("visibilitychange", syncBackgroundMusic);
+
 window.addEventListener("resize", resizeCanvas);
 window.addEventListener("keydown", handleKeyDown, { capture: true });
 window.addEventListener("keyup", handleKeyUp, { capture: true });
@@ -4011,6 +4492,7 @@ if (typeof ResizeObserver !== "undefined" && canvasFrame) {
   frameObserver.observe(canvasFrame);
 }
 
-// 3. Load saved progress and show the Main Menu when the page loads
+// 3. Load saved progress and audio preferences, then show the Main Menu when the page loads
+loadAudioSettings();
 loadProgress();
 showScreen("title-screen");

@@ -592,6 +592,7 @@ body {
 .hud-actions {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.45rem;
 }
 
@@ -1197,4 +1198,42 @@ body {
   .victory-stats {
     grid-template-columns: 1fr;
   }
+}
+
+/* =========================================
+   Phase 25: Sound & Music Toggle Controls
+   ========================================= */
+
+.audio-controls-bar {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-top: 1.15rem;
+}
+
+.btn-audio {
+  padding: 0.58rem 1.05rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  color: var(--accent-green);
+  background: rgba(0, 255, 157, 0.1);
+  border: 1px solid rgba(0, 255, 157, 0.48);
+  box-shadow: 0 0 12px rgba(0, 255, 157, 0.14);
+}
+
+.btn-audio:hover {
+  background: rgba(0, 255, 157, 0.18);
+  box-shadow: 0 0 18px rgba(0, 255, 157, 0.28);
+}
+
+.btn-audio.is-muted {
+  color: #9bb1cc;
+  background: rgba(148, 163, 184, 0.08);
+  border-color: rgba(148, 163, 184, 0.36);
+  box-shadow: none;
+}
+
+.btn-audio.is-muted:hover {
+  background: rgba(148, 163, 184, 0.16);
 }
