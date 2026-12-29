@@ -3,16 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Camera Hacker</title>
+  <title>CAMERA HACKER // CYBERPUNK STEALTH TERMINAL</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;800&family=Share+Tech+Mono&display=swap"
+    rel="stylesheet"
+  />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
   <div class="app-shell">
     <header class="hud">
       <div class="hud-brand">
-        <span class="status-dot"></span>
-        <h1>CAMERA HACKER</h1>
+        <span class="status-dot" aria-hidden="true"></span>
+        <div class="brand-text">
+          <h1>CAMERA HACKER</h1>
+          <span class="brand-sub">NETWATCH // BREACH PROTOCOL v2.4</span>
+        </div>
       </div>
+
       <div class="hud-stats">
         <div class="stat-item">
           <span class="stat-label">SECTOR</span>
@@ -34,21 +46,31 @@
     </header>
 
     <main class="viewport">
-      <canvas id="game-canvas" width="900" height="560" aria-label="Camera Hacker Game Canvas"></canvas>
+      <div class="canvas-frame">
+        <span class="corner tl" aria-hidden="true"></span>
+        <span class="corner tr" aria-hidden="true"></span>
+        <span class="corner bl" aria-hidden="true"></span>
+        <span class="corner br" aria-hidden="true"></span>
 
-      <div id="overlay" class="overlay hidden">
-        <div class="overlay-card">
-          <h2 id="overlay-title">SYSTEM BREACH</h2>
-          <p id="overlay-message">Use WASD or Arrow Keys to move. Press SPACE near a camera to disable it. Collect all data nodes to advance.</p>
-          <button id="overlay-btn" type="button">START MISSION</button>
+        <canvas id="game-canvas" width="900" height="560" aria-label="Camera Hacker Game Canvas"></canvas>
+
+        <div id="overlay" class="overlay hidden">
+          <div class="overlay-card">
+            <div class="overlay-badge">TERMINAL_ACCESS</div>
+            <h2 id="overlay-title">SYSTEM BREACH</h2>
+            <p id="overlay-message">
+              Use WASD or Arrow Keys to move. Press SPACE near a camera to disable it. Collect all data nodes to advance.
+            </p>
+            <button id="overlay-btn" type="button">START MISSION</button>
+          </div>
         </div>
       </div>
     </main>
 
     <footer class="controls-bar">
-      <span><strong>MOVE:</strong> WASD / Arrow Keys</span>
-      <span><strong>HACK CAMERA:</strong> SPACE (when in range)</span>
-      <span><strong>RESTART:</strong> R</span>
+      <div class="control-chip"><kbd>WASD</kbd> / <kbd>ARROWS</kbd> <span>MOVE</span></div>
+      <div class="control-chip"><kbd>SPACE</kbd> <span>HACK CAMERA</span></div>
+      <div class="control-chip"><kbd>R</kbd> <span>RESTART</span></div>
     </footer>
   </div>
 
