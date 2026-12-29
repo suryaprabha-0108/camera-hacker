@@ -41,6 +41,51 @@
   let lastTime = 0;
   let rafId = null;
   let showGrid = true;
+  let alertFlash = 0;
+  let audioCtx = null;
+
+  function getAudioContext() {
+    if (!audioCtx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) audioCtx = new AudioCtx();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
+    return audioCtx;
+  }
+
+  function playTone(freq, duration, type = "sawtooth", gainVal = 0.08, delay = 0) {
+    const ctxAudio = getAudioContext();
+    if (!ctxAudio) return;
+    const now = ctxAudio.currentTime + delay;
+    const osc = ctxAudio.createOscillator();
+    const gain = ctxAudio.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(gainVal, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctxAudio.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  function playAlertSound() {
+    playTone(720, 0.14, "sawtooth", 0.09, 0);
+    playTone(480, 0.18, "sawtooth", 0.09, 0.14);
+    playTone(720, 0.18, "sawtooth", 0.09, 0.32);
+  }
+
+  function playHackSound() {
+    playTone(520, 0.08, "triangle", 0.07, 0);
+    playTone(880, 0.12, "triangle", 0.07, 0.07);
+  }
+
+  function playNodeSound() {
+    playTone(660, 0.08, "sine", 0.07, 0);
+    playTone(990, 0.14, "sine", 0.07, 0.07);
+  }
 
   const player = {
     x: 60,
@@ -248,6 +293,8 @@
 
   function startGame() {
     state = GAME_STATE.PLAYING;
+    alertFlash = 0;
+    player.state = "idle";
     buildLevel(level);
     hideOverlay();
   }
@@ -264,6 +311,7 @@
         player.state = "hacking";
         player.hackTimer = 0.35;
         player.hackTarget = { x: cam.x, y: cam.y };
+        playHackSound();
         updateHud();
         break;
       }
@@ -331,6 +379,7 @@
         const dist = Math.hypot(player.x - node.x, player.y - node.y);
         if (dist <= player.radius + node.radius + 4) {
           node.collected = true;
+          playNodeSound();
           updateHud();
         }
       }
@@ -368,10 +417,12 @@
         if (diff <= cam.fov / 2 && hasLineOfSight(cam.x, cam.y, player.x, player.y)) {
           state = GAME_STATE.CAUGHT;
           player.state = "detected";
+          alertFlash = 1;
+          playAlertSound();
           updateHud();
           showOverlay(
             "ALERT TRIGGERED",
-            "A security camera spotted you. Resetting sector intrusion...",
+            "A security camera spotted you. Click RETRY SECTOR or press R to restart.",
             "RETRY SECTOR"
           );
           return;
@@ -468,10 +519,37 @@
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 1.5;
       ctx.stroke();
+
+      if (!cam.hacked && state === GAME_STATE.PLAYING) {
+        const distToCam = Math.hypot(cam.x - player.x, cam.y - player.y);
+        if (distToCam <= 65) {
+          ctx.fillStyle = "#00ff88";
+          ctx.font = "bold 10px 'Share Tech Mono', monospace";
+          ctx.textAlign = "center";
+          ctx.fillText("HACK [SPACE]", cam.x, cam.y - 16);
+        }
+      }
     }
 
     // Hacker Character
     drawHackerCharacter();
+
+    // Detection warning & red alert vignette
+    if (state === GAME_STATE.CAUGHT) {
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 51, 102, 0.16)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = "#ff3366";
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, canvas.width - 6, canvas.height - 6);
+
+      // Warning indicator above player
+      ctx.fillStyle = "#ff3366";
+      ctx.font = "bold 18px Orbitron, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("!", player.x, player.y - 22);
+      ctx.restore();
+    }
   }
 
   function drawHackerCharacter() {
