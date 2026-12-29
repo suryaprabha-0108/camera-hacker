@@ -44,8 +44,13 @@
   const player = {
     x: 60,
     y: 280,
-    radius: 12,
-    speed: 210
+    radius: 13,
+    speed: 210,
+    facing: 0,
+    state: "idle", // "idle" | "moving" | "hacking" | "detected"
+    animTime: 0,
+    hackTimer: 0,
+    hackTarget: null
   };
 
   let walls = [];
@@ -192,10 +197,14 @@
     if (state !== GAME_STATE.PLAYING) return;
     for (const cam of cameras) {
       if (cam.hacked) continue;
-      const dx = player.x - cam.x;
-      const dy = player.y - cam.y;
+      const dx = cam.x - player.x;
+      const dy = cam.y - player.y;
       if (Math.hypot(dx, dy) <= 65) {
         cam.hacked = true;
+        player.facing = Math.atan2(dy, dx);
+        player.state = "hacking";
+        player.hackTimer = 0.35;
+        player.hackTarget = { x: cam.x, y: cam.y };
         updateHud();
         break;
       }
@@ -204,6 +213,14 @@
 
   function update(dt) {
     if (state !== GAME_STATE.PLAYING) return;
+
+    player.animTime += dt;
+    if (player.hackTimer > 0) {
+      player.hackTimer = Math.max(0, player.hackTimer - dt);
+      if (player.hackTimer === 0) {
+        player.hackTarget = null;
+      }
+    }
 
     let moveX = 0;
     let moveY = 0;
@@ -216,6 +233,13 @@
       const len = Math.hypot(moveX, moveY);
       moveX /= len;
       moveY /= len;
+
+      const targetAngle = Math.atan2(moveY, moveX);
+      const angleDiff = normalizeAngle(targetAngle - player.facing);
+      player.facing = normalizeAngle(player.facing + angleDiff * Math.min(1, dt * 14));
+      if (player.hackTimer === 0) {
+        player.state = "moving";
+      }
 
       const nextX = clamp(
         player.x + moveX * player.speed * dt,
@@ -234,6 +258,8 @@
       if (!walls.some((w) => circleRectCollide(player.x, nextY, player.radius, w))) {
         player.y = nextY;
       }
+    } else if (player.hackTimer === 0) {
+      player.state = "idle";
     }
 
     for (const node of nodes) {
@@ -276,6 +302,7 @@
         const diff = Math.abs(normalizeAngle(angleToPlayer - cam.angle));
         if (diff <= cam.fov / 2) {
           state = GAME_STATE.CAUGHT;
+          player.state = "detected";
           updateHud();
           showOverlay(
             "ALERT TRIGGERED",
@@ -362,14 +389,113 @@
       ctx.stroke();
     }
 
-    // Player
+    // Hacker Character
+    drawHackerCharacter();
+  }
+
+  function drawHackerCharacter() {
+    // Hacking data-link beam
+    if (player.state === "hacking" && player.hackTarget) {
+      const progress = 1 - player.hackTimer / 0.35;
+      ctx.save();
+      ctx.strokeStyle = "#00ff88";
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(player.x, player.y);
+      ctx.lineTo(player.hackTarget.x, player.hackTarget.y);
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(player.hackTarget.x, player.hackTarget.y, 12 + progress * 18, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(0, 255, 136, ${1 - progress})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.rotate(player.facing);
+
+    const isMoving = player.state === "moving";
+    const isHacking = player.state === "hacking";
+    const isDetected = player.state === "detected";
+
+    const stride = isMoving ? Math.sin(player.animTime * 14) : 0;
+    const breathe = !isMoving ? Math.sin(player.animTime * 3.2) * 0.6 : 0;
+
+    // Ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
     ctx.beginPath();
-    ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
-    ctx.fillStyle = "#00f0ff";
+    ctx.ellipse(0, 2, 13, 11, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = "#d9fbff";
+
+    // Boots (alternating stride when moving)
+    ctx.fillStyle = "#101b2d";
+    ctx.strokeStyle = "#2c4669";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(stride * 5, -6, 4.5, 2.8, 0, 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
+
+    ctx.beginPath();
+    ctx.ellipse(-stride * 5, 6, 4.5, 2.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cyber-deck backpack rig
+    ctx.fillStyle = "#0e1726";
+    ctx.strokeStyle = isDetected ? "#ff3366" : "#00f0ff";
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(-12, -5.5, 5, 11);
+    ctx.strokeRect(-12, -5.5, 5, 11);
+
+    // Rig status LED
+    ctx.fillStyle = isDetected ? "#ff3366" : isHacking ? "#00ff88" : "#00f0ff";
+    ctx.beginPath();
+    ctx.arc(-9.5, 0, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tactical trench shoulders & torso
+    ctx.fillStyle = "#16253b";
+    ctx.strokeStyle = isDetected ? "#ff3366" : "#2e4f75";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(-1, 0, 8 + breathe * 0.3, 10.5 + breathe * 0.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Arms & hands (extended forward when hacking)
+    const rightHandX = isHacking ? 12 : 5 + stride * 3.5;
+    const leftHandX = isHacking ? 12 : 5 - stride * 3.5;
+    ctx.fillStyle = "#1b2e47";
+    ctx.beginPath();
+    ctx.arc(leftHandX, -8.5, 3, 0, Math.PI * 2);
+    ctx.arc(rightHandX, 8.5, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hacker hood
+    ctx.fillStyle = "#0b1320";
+    ctx.strokeStyle = isDetected ? "#ff3366" : "#00f0ff";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(1, 0, 7.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing AR Visor
+    ctx.fillStyle = isDetected ? "#ff3366" : isHacking ? "#00ff88" : "#00f0ff";
+    ctx.shadowColor = ctx.fillStyle;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.roundRect(4.5, -4.5, 3.8, 9, 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.restore();
   }
 
   function loop(timestamp) {
