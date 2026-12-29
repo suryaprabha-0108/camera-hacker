@@ -38,7 +38,7 @@
 
   let state = GAME_STATE.MENU;
   let level = 1;
-  let unlockedLevel = Math.max(4, Number(localStorage.getItem("cameraHackerUnlockedLevel")) || 1);
+  let unlockedLevel = Math.max(5, Number(localStorage.getItem("cameraHackerUnlockedLevel")) || 1);
   let lastTime = 0;
   let rafId = null;
   let showGrid = true;
@@ -475,8 +475,8 @@
           ]
         }
       ];
-    } else {
-      // Sector 04+: Multi-room security facility with camera network, 3 guards, and alternative paths
+    } else if (sector === 4) {
+      // Sector 04: Multi-room security facility with camera network, 3 guards, and alternative paths
       player.x = 50;
       player.y = 85;
       exitZone = { x: 826, y: 430, w: 52, h: 80 };
@@ -626,6 +626,144 @@
         }
       ];
       checkpoints = [{ x: 460, y: 280, reached: false }];
+    } else {
+      // Sector 05: Final Crimson Core Facility
+      player.x = 50;
+      player.y = 280;
+      exitZone = { x: 826, y: 240, w: 52, h: 80 };
+      safeZones = [{ x: 420, y: 245, w: 72, h: 70 }];
+      checkpoints = [
+        { x: 250, y: 280, reached: false },
+        { x: 640, y: 280, reached: false }
+      ];
+
+      walls = [
+        { x: 130, y: 40, w: 22, h: 170 },
+        { x: 130, y: 350, w: 22, h: 170 },
+        { x: 290, y: 120, w: 22, h: 120 },
+        { x: 290, y: 320, w: 22, h: 120 },
+        { x: 370, y: 160, w: 170, h: 22 },
+        { x: 370, y: 378, w: 170, h: 22 },
+        { x: 590, y: 40, w: 22, h: 180 },
+        { x: 590, y: 340, w: 22, h: 180 },
+        { x: 730, y: 130, w: 22, h: 110 },
+        { x: 730, y: 320, w: 22, h: 110 }
+      ];
+
+      doors = [
+        { x: 590, y: 220, w: 22, h: 120, open: false, label: "CORE GATE" },
+        { x: 730, y: 240, w: 22, h: 80, open: false, label: "FINAL GATE" }
+      ];
+
+      terminals = [
+        { x: 210, y: 90, label: "CORE CTRL", activated: false, action: "door", targetIndex: 0 },
+        { x: 455, y: 450, label: "FINAL CTRL", activated: false, action: "door", targetIndex: 1 }
+      ];
+
+      cameras = [
+        {
+          x: 210,
+          y: 450,
+          angle: -Math.PI * 0.4,
+          sweepMin: -Math.PI * 0.8,
+          sweepMax: -Math.PI * 0.05,
+          dir: 1,
+          speed: baseSpeed * 1.15,
+          range: 180,
+          fov: 0.48,
+          hacked: false,
+          patrol: { x1: 175, y: 450, x2: 260, y: 450, speed: 55, t: 0.5, dir: 1 }
+        },
+        {
+          x: 455,
+          y: 95,
+          angle: Math.PI * 0.5,
+          sweepMin: Math.PI * 0.15,
+          sweepMax: Math.PI * 0.85,
+          dir: 1,
+          speed: baseSpeed * 1.2,
+          range: 175,
+          fov: 0.5,
+          hacked: false,
+          patrol: { x1: 380, y: 95, x2: 530, y: 95, speed: 65, t: 0.4, dir: 1 }
+        },
+        {
+          x: 660,
+          y: 120,
+          angle: Math.PI * 0.55,
+          sweepMin: Math.PI * 0.2,
+          sweepMax: Math.PI * 0.9,
+          dir: -1,
+          speed: baseSpeed * 1.25,
+          range: 185,
+          fov: 0.5,
+          hacked: false
+        },
+        {
+          x: 660,
+          y: 440,
+          angle: -Math.PI * 0.55,
+          sweepMin: -Math.PI * 0.9,
+          sweepMax: -Math.PI * 0.2,
+          dir: 1,
+          speed: baseSpeed * 1.25,
+          range: 185,
+          fov: 0.5,
+          hacked: false
+        }
+      ];
+
+      guards = [
+        {
+          x: 335,
+          y: 190,
+          facing: Math.PI * 0.5,
+          speed: 92,
+          range: 150,
+          fov: 0.54,
+          animTime: 0,
+          wpIndex: 1,
+          waypoints: [
+            { x: 335, y: 180 },
+            { x: 335, y: 380 }
+          ]
+        },
+        {
+          x: 545,
+          y: 380,
+          facing: -Math.PI * 0.5,
+          speed: 95,
+          range: 150,
+          fov: 0.54,
+          animTime: 0,
+          wpIndex: 1,
+          waypoints: [
+            { x: 545, y: 380 },
+            { x: 545, y: 180 }
+          ]
+        },
+        {
+          x: 785,
+          y: 120,
+          facing: Math.PI * 0.5,
+          speed: 100,
+          range: 155,
+          fov: 0.55,
+          animTime: 0,
+          wpIndex: 1,
+          waypoints: [
+            { x: 785, y: 100 },
+            { x: 785, y: 460 }
+          ]
+        }
+      ];
+
+      nodes = [
+        { x: 210, y: 145, radius: 10, collected: false },
+        { x: 455, y: 495, radius: 10, collected: false },
+        { x: 660, y: 280, radius: 10, collected: false },
+        { x: 785, y: 65, radius: 10, collected: false }
+      ];
     }
 
     updateHud();
@@ -962,7 +1100,7 @@
   }
 
   function drawGrid() {
-    ctx.strokeStyle = "rgba(31, 51, 77, 0.35)";
+    ctx.strokeStyle = level === 5 ? "rgba(255, 51, 102, 0.22)" : "rgba(31, 51, 77, 0.35)";
     ctx.lineWidth = 1;
     const step = 40;
     for (let x = 0; x <= canvas.width; x += step) {
@@ -986,8 +1124,8 @@
     }
 
     // Walls
-    ctx.fillStyle = "#18283e";
-    ctx.strokeStyle = "#2b466b";
+    ctx.fillStyle = level === 5 ? "#26121d" : "#18283e";
+    ctx.strokeStyle = level === 5 ? "#ff3366" : "#2b466b";
     ctx.lineWidth = 2;
     for (const w of walls) {
       ctx.fillRect(w.x, w.y, w.w, w.h);
