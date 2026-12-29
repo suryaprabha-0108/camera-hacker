@@ -651,7 +651,11 @@
   }
 
   function isMissionComplete() {
-    return nodes.every((n) => n.collected) && cameras.every((c) => c.hacked);
+    return (
+      nodes.every((n) => n.collected) &&
+      cameras.every((c) => c.hacked) &&
+      terminals.every((t) => t.activated)
+    );
   }
 
   function hideAllMenuPanels() {
