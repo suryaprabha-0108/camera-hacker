@@ -27,6 +27,8 @@
   const btnReturnMenu = document.getElementById("btn-return-menu");
   const settingSpeed = document.getElementById("setting-speed");
   const settingGrid = document.getElementById("setting-grid");
+  const settingVolume = document.getElementById("setting-volume");
+  const settingMute = document.getElementById("setting-mute");
 
   const keys = new Set();
   const GAME_STATE = {
@@ -48,13 +50,24 @@
   let deaths = 0;
   let victoryPulse = 0;
   let audioCtx = null;
+  let masterGain = null;
+  let masterVolume = 0.7;
+  let isMuted = false;
+  let stepTimer = 0;
+  let bgmTimer = null;
+  let bgmStep = 0;
   let activeHack = null; // { cam, progress, duration }
   let hackFeedback = null; // { text, color, timer }
 
   function getAudioContext() {
     if (!audioCtx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) audioCtx = new AudioCtx();
+      if (AudioCtx) {
+        audioCtx = new AudioCtx();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = isMuted ? 0 : masterVolume;
+        masterGain.connect(audioCtx.destination);
+      }
     }
     if (audioCtx && audioCtx.state === "suspended") {
       audioCtx.resume();
@@ -62,9 +75,15 @@
     return audioCtx;
   }
 
+  function updateAudioGain() {
+    if (masterGain && audioCtx) {
+      masterGain.gain.setValueAtTime(isMuted ? 0 : masterVolume, audioCtx.currentTime);
+    }
+  }
+
   function playTone(freq, duration, type = "sawtooth", gainVal = 0.08, delay = 0) {
     const ctxAudio = getAudioContext();
-    if (!ctxAudio) return;
+    if (!ctxAudio || !masterGain || isMuted) return;
     const now = ctxAudio.currentTime + delay;
     const osc = ctxAudio.createOscillator();
     const gain = ctxAudio.createGain();
@@ -73,9 +92,27 @@
     gain.gain.setValueAtTime(gainVal, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.connect(gain);
-    gain.connect(ctxAudio.destination);
+    gain.connect(masterGain);
     osc.start(now);
     osc.stop(now + duration);
+  }
+
+  function startBackgroundMusic() {
+    if (bgmTimer !== null) return;
+    const notes = [110, 110, 130.81, 146.83, 110, 110, 164.81, 146.83];
+    bgmTimer = setInterval(() => {
+      if (state === GAME_STATE.PLAYING && !isMuted) {
+        const freq = notes[bgmStep % notes.length];
+        playTone(freq, 0.22, "triangle", 0.035, 0);
+        bgmStep += 1;
+      }
+    }, 420);
+  }
+
+  function playVictorySound() {
+    playTone(523.25, 0.12, "triangle", 0.08, 0);
+    playTone(659.25, 0.12, "triangle", 0.08, 0.1);
+    playTone(783.99, 0.22, "triangle", 0.09, 0.2);
   }
 
   function playAlertSound() {
@@ -851,6 +888,7 @@
       victoryPulse = 0;
       buildLevel(level);
     }
+    startBackgroundMusic();
     hideOverlay();
   }
 
@@ -952,6 +990,11 @@
       if (player.hackTimer === 0) {
         player.state = "moving";
       }
+      stepTimer += dt;
+      if (stepTimer >= 0.28) {
+        stepTimer = 0;
+        playTone(140, 0.04, "sine", 0.025, 0);
+      }
 
       const nextX = clamp(
         player.x + moveX * player.speed * dt,
@@ -999,7 +1042,7 @@
     if (isMissionComplete() && circleRectCollide(player.x, player.y, player.radius, exitZone)) {
       state = GAME_STATE.VICTORY;
       victoryPulse = 1;
-      playNodeSound();
+      playVictorySound();
       const finalScore = Math.max(
         100,
         1000 + nodes.length * 150 + cameras.length * 200 - Math.floor(missionTime * 5) - deaths * 150
@@ -1718,6 +1761,16 @@
 
   settingGrid.addEventListener("change", () => {
     showGrid = settingGrid.checked;
+  });
+
+  settingVolume.addEventListener("input", () => {
+    masterVolume = Number(settingVolume.value) / 100;
+    updateAudioGain();
+  });
+
+  settingMute.addEventListener("change", () => {
+    isMuted = settingMute.checked;
+    updateAudioGain();
   });
 
   btnSettingsBack.addEventListener("click", showMainMenu);
