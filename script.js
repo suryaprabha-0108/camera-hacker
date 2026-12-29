@@ -1,0 +1,374 @@
+(() => {
+  const canvas = document.getElementById("game-canvas");
+  const ctx = canvas.getContext("2d");
+
+  const levelEl = document.getElementById("level-value");
+  const nodesEl = document.getElementById("nodes-value");
+  const camerasEl = document.getElementById("cameras-value");
+  const alertEl = document.getElementById("alert-value");
+
+  const overlay = document.getElementById("overlay");
+  const overlayTitle = document.getElementById("overlay-title");
+  const overlayMessage = document.getElementById("overlay-message");
+  const overlayBtn = document.getElementById("overlay-btn");
+
+  const keys = new Set();
+  const GAME_STATE = {
+    MENU: "menu",
+    PLAYING: "playing",
+    CAUGHT: "caught",
+    VICTORY: "victory"
+  };
+
+  let state = GAME_STATE.MENU;
+  let level = 1;
+  let lastTime = 0;
+
+  const player = {
+    x: 60,
+    y: 280,
+    radius: 12,
+    speed: 210
+  };
+
+  let walls = [];
+  let cameras = [];
+  let nodes = [];
+
+  function normalizeAngle(angle) {
+    while (angle > Math.PI) angle -= Math.PI * 2;
+    while (angle < -Math.PI) angle += Math.PI * 2;
+    return angle;
+  }
+
+  function clamp(val, min, max) {
+    return Math.max(min, Math.min(max, val));
+  }
+
+  function circleRectCollide(cx, cy, cr, rect) {
+    const closestX = clamp(cx, rect.x, rect.x + rect.w);
+    const closestY = clamp(cy, rect.y, rect.y + rect.h);
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy < cr * cr;
+  }
+
+  function buildLevel(sector) {
+    player.x = 60;
+    player.y = canvas.height / 2;
+
+    walls = [
+      { x: 220, y: 90, w: 26, h: 170 },
+      { x: 220, y: 320, w: 26, h: 160 },
+      { x: 470, y: 150, w: 26, h: 250 },
+      { x: 680, y: 70, w: 26, h: 160 },
+      { x: 680, y: 340, w: 26, h: 150 }
+    ];
+
+    const baseSpeed = 0.65 + (sector - 1) * 0.18;
+    cameras = [
+      {
+        x: 340,
+        y: 110,
+        angle: 0.4,
+        sweepMin: -0.3,
+        sweepMax: 1.6,
+        dir: 1,
+        speed: baseSpeed,
+        range: 190,
+        fov: 0.55,
+        hacked: false
+      },
+      {
+        x: 590,
+        y: 440,
+        angle: -1.8,
+        sweepMin: -2.6,
+        sweepMax: -0.7,
+        dir: 1,
+        speed: baseSpeed * 1.1,
+        range: 200,
+        fov: 0.55,
+        hacked: false
+      }
+    ];
+
+    if (sector >= 2) {
+      cameras.push({
+        x: 780,
+        y: 260,
+        angle: Math.PI,
+        sweepMin: Math.PI - 0.9,
+        sweepMax: Math.PI + 0.9,
+        dir: 1,
+        speed: baseSpeed * 1.15,
+        range: 185,
+        fov: 0.5,
+        hacked: false
+      });
+    }
+
+    nodes = [
+      { x: 350, y: 450, radius: 10, collected: false },
+      { x: 580, y: 110, radius: 10, collected: false },
+      { x: 820, y: 450, radius: 10, collected: false }
+    ];
+
+    updateHud();
+  }
+
+  function updateHud() {
+    levelEl.textContent = String(level).padStart(2, "0");
+    const collectedCount = nodes.filter((n) => n.collected).length;
+    nodesEl.textContent = `${collectedCount}/${nodes.length}`;
+    const activeCameras = cameras.filter((c) => !c.hacked).length;
+    camerasEl.textContent = String(activeCameras);
+
+    if (state === GAME_STATE.CAUGHT) {
+      alertEl.textContent = "DETECTED";
+      alertEl.className = "stat-value danger";
+    } else {
+      alertEl.textContent = "CLEAR";
+      alertEl.className = "stat-value safe";
+    }
+  }
+
+  function showOverlay(title, message, buttonText) {
+    overlayTitle.textContent = title;
+    overlayMessage.textContent = message;
+    overlayBtn.textContent = buttonText;
+    overlay.classList.remove("hidden");
+  }
+
+  function hideOverlay() {
+    overlay.classList.add("hidden");
+  }
+
+  function startGame() {
+    state = GAME_STATE.PLAYING;
+    buildLevel(level);
+    hideOverlay();
+  }
+
+  function hackNearestCamera() {
+    if (state !== GAME_STATE.PLAYING) return;
+    for (const cam of cameras) {
+      if (cam.hacked) continue;
+      const dx = player.x - cam.x;
+      const dy = player.y - cam.y;
+      if (Math.hypot(dx, dy) <= 65) {
+        cam.hacked = true;
+        updateHud();
+        break;
+      }
+    }
+  }
+
+  function update(dt) {
+    if (state !== GAME_STATE.PLAYING) return;
+
+    let moveX = 0;
+    let moveY = 0;
+    if (keys.has("KeyW") || keys.has("ArrowUp")) moveY -= 1;
+    if (keys.has("KeyS") || keys.has("ArrowDown")) moveY += 1;
+    if (keys.has("KeyA") || keys.has("ArrowLeft")) moveX -= 1;
+    if (keys.has("KeyD") || keys.has("ArrowRight")) moveX += 1;
+
+    if (moveX !== 0 || moveY !== 0) {
+      const len = Math.hypot(moveX, moveY);
+      moveX /= len;
+      moveY /= len;
+
+      const nextX = clamp(
+        player.x + moveX * player.speed * dt,
+        player.radius + 8,
+        canvas.width - player.radius - 8
+      );
+      const nextY = clamp(
+        player.y + moveY * player.speed * dt,
+        player.radius + 8,
+        canvas.height - player.radius - 8
+      );
+
+      if (!walls.some((w) => circleRectCollide(nextX, player.y, player.radius, w))) {
+        player.x = nextX;
+      }
+      if (!walls.some((w) => circleRectCollide(player.x, nextY, player.radius, w))) {
+        player.y = nextY;
+      }
+    }
+
+    for (const node of nodes) {
+      if (!node.collected) {
+        const dist = Math.hypot(player.x - node.x, player.y - node.y);
+        if (dist <= player.radius + node.radius + 4) {
+          node.collected = true;
+          updateHud();
+        }
+      }
+    }
+
+    if (nodes.every((n) => n.collected)) {
+      state = GAME_STATE.VICTORY;
+      showOverlay(
+        "SECTOR CLEARED",
+        `Sector ${String(level).padStart(2, "0")} breached. Ready for the next security grid.`,
+        "NEXT SECTOR"
+      );
+      return;
+    }
+
+    for (const cam of cameras) {
+      if (cam.hacked) continue;
+
+      cam.angle += cam.dir * cam.speed * dt;
+      if (cam.angle >= cam.sweepMax) {
+        cam.angle = cam.sweepMax;
+        cam.dir = -1;
+      } else if (cam.angle <= cam.sweepMin) {
+        cam.angle = cam.sweepMin;
+        cam.dir = 1;
+      }
+
+      const dx = player.x - cam.x;
+      const dy = player.y - cam.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= cam.range) {
+        const angleToPlayer = Math.atan2(dy, dx);
+        const diff = Math.abs(normalizeAngle(angleToPlayer - cam.angle));
+        if (diff <= cam.fov / 2) {
+          state = GAME_STATE.CAUGHT;
+          updateHud();
+          showOverlay(
+            "ALERT TRIGGERED",
+            "A security camera spotted you. Resetting sector intrusion...",
+            "RETRY SECTOR"
+          );
+          return;
+        }
+      }
+    }
+  }
+
+  function drawGrid() {
+    ctx.strokeStyle = "rgba(31, 51, 77, 0.35)";
+    ctx.lineWidth = 1;
+    const step = 40;
+    for (let x = 0; x <= canvas.width; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, canvas.height);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= canvas.height; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(canvas.width, y);
+      ctx.stroke();
+    }
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawGrid();
+
+    // Walls
+    ctx.fillStyle = "#18283e";
+    ctx.strokeStyle = "#2b466b";
+    ctx.lineWidth = 2;
+    for (const w of walls) {
+      ctx.fillRect(w.x, w.y, w.w, w.h);
+      ctx.strokeRect(w.x, w.y, w.w, w.h);
+    }
+
+    // Data nodes
+    for (const node of nodes) {
+      if (node.collected) continue;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
+      ctx.fillStyle = "#22ff88";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#b8ffe0";
+      ctx.stroke();
+    }
+
+    // Cameras & vision cones
+    for (const cam of cameras) {
+      if (!cam.hacked) {
+        ctx.beginPath();
+        ctx.moveTo(cam.x, cam.y);
+        ctx.arc(
+          cam.x,
+          cam.y,
+          cam.range,
+          cam.angle - cam.fov / 2,
+          cam.angle + cam.fov / 2
+        );
+        ctx.closePath();
+        ctx.fillStyle = "rgba(255, 59, 92, 0.22)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255, 59, 92, 0.65)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.arc(cam.x, cam.y, 10, 0, Math.PI * 2);
+      ctx.fillStyle = cam.hacked ? "#4b5d75" : "#ff3b5c";
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Player
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+    ctx.fillStyle = "#00f0ff";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#d9fbff";
+    ctx.stroke();
+  }
+
+  function loop(timestamp) {
+    const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+    lastTime = timestamp;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+      e.preventDefault();
+    }
+    keys.add(e.code);
+
+    if (e.code === "Space") {
+      hackNearestCamera();
+    } else if (e.code === "KeyR") {
+      startGame();
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys.delete(e.code);
+  });
+
+  overlayBtn.addEventListener("click", () => {
+    if (state === GAME_STATE.VICTORY) {
+      level += 1;
+    }
+    startGame();
+  });
+
+  buildLevel(level);
+  showOverlay(
+    "SYSTEM BREACH",
+    "Use WASD or Arrow Keys to move. Press SPACE near a camera to disable it. Collect all data nodes to advance.",
+    "START MISSION"
+  );
+  requestAnimationFrame(loop);
+})();

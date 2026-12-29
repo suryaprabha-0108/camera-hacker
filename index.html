@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Camera Hacker</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="hud">
+      <div class="hud-brand">
+        <span class="status-dot"></span>
+        <h1>CAMERA HACKER</h1>
+      </div>
+      <div class="hud-stats">
+        <div class="stat-item">
+          <span class="stat-label">SECTOR</span>
+          <span id="level-value" class="stat-value">01</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">NODES</span>
+          <span id="nodes-value" class="stat-value">0/3</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">CAMERAS</span>
+          <span id="cameras-value" class="stat-value">2</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">ALERT</span>
+          <span id="alert-value" class="stat-value safe">CLEAR</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="viewport">
+      <canvas id="game-canvas" width="900" height="560" aria-label="Camera Hacker Game Canvas"></canvas>
+
+      <div id="overlay" class="overlay hidden">
+        <div class="overlay-card">
+          <h2 id="overlay-title">SYSTEM BREACH</h2>
+          <p id="overlay-message">Use WASD or Arrow Keys to move. Press SPACE near a camera to disable it. Collect all data nodes to advance.</p>
+          <button id="overlay-btn" type="button">START MISSION</button>
+        </div>
+      </div>
+    </main>
+
+    <footer class="controls-bar">
+      <span><strong>MOVE:</strong> WASD / Arrow Keys</span>
+      <span><strong>HACK CAMERA:</strong> SPACE (when in range)</span>
+      <span><strong>RESTART:</strong> R</span>
+    </footer>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
