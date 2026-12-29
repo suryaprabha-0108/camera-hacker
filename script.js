@@ -77,6 +77,55 @@
     return dx * dx + dy * dy < cr * cr;
   }
 
+  function segmentIntersectsRect(x1, y1, x2, y2, rect) {
+    let t0 = 0;
+    let t1 = 1;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+
+    const checks = [
+      [-dx, x1 - rect.x],
+      [dx, rect.x + rect.w - x1],
+      [-dy, y1 - rect.y],
+      [dy, rect.y + rect.h - y1]
+    ];
+
+    for (const [p, q] of checks) {
+      if (Math.abs(p) < 1e-8) {
+        if (q < 0) return false;
+      } else {
+        const r = q / p;
+        if (p < 0) {
+          if (r > t1) return false;
+          if (r > t0) t0 = r;
+        } else {
+          if (r < t0) return false;
+          if (r < t1) t1 = r;
+        }
+      }
+    }
+    return t0 <= t1;
+  }
+
+  function hasLineOfSight(x1, y1, x2, y2) {
+    return !walls.some((w) => segmentIntersectsRect(x1, y1, x2, y2, w));
+  }
+
+  function castVisionRay(cx, cy, angle, maxRange) {
+    const step = 4;
+    for (let dist = step; dist <= maxRange; dist += step) {
+      const rx = cx + Math.cos(angle) * dist;
+      const ry = cy + Math.sin(angle) * dist;
+      if (walls.some((w) => rx >= w.x && rx <= w.x + w.w && ry >= w.y && ry <= w.y + w.h)) {
+        return { x: rx, y: ry };
+      }
+    }
+    return {
+      x: cx + Math.cos(angle) * maxRange,
+      y: cy + Math.sin(angle) * maxRange
+    };
+  }
+
   function buildLevel(sector) {
     player.x = 60;
     player.y = canvas.height / 2;
@@ -316,7 +365,7 @@
       if (dist <= cam.range) {
         const angleToPlayer = Math.atan2(dy, dx);
         const diff = Math.abs(normalizeAngle(angleToPlayer - cam.angle));
-        if (diff <= cam.fov / 2) {
+        if (diff <= cam.fov / 2 && hasLineOfSight(cam.x, cam.y, player.x, player.y)) {
           state = GAME_STATE.CAUGHT;
           player.state = "detected";
           updateHud();
@@ -395,15 +444,15 @@
     // Cameras & vision cones
     for (const cam of cameras) {
       if (!cam.hacked) {
+        const rayCount = 24;
+        const startAngle = cam.angle - cam.fov / 2;
         ctx.beginPath();
         ctx.moveTo(cam.x, cam.y);
-        ctx.arc(
-          cam.x,
-          cam.y,
-          cam.range,
-          cam.angle - cam.fov / 2,
-          cam.angle + cam.fov / 2
-        );
+        for (let i = 0; i <= rayCount; i++) {
+          const rayAngle = startAngle + (cam.fov * i) / rayCount;
+          const hit = castVisionRay(cam.x, cam.y, rayAngle, cam.range);
+          ctx.lineTo(hit.x, hit.y);
+        }
         ctx.closePath();
         ctx.fillStyle = "rgba(255, 59, 92, 0.22)";
         ctx.fill();
