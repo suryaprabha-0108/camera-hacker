@@ -43,6 +43,7 @@
   let rafId = null;
   let showGrid = true;
   let alertFlash = 0;
+  let detectionLevel = 0; // 0.0 -> 1.0 fair warning meter
   let audioCtx = null;
   let activeHack = null; // { cam, progress, duration }
 
@@ -470,6 +471,9 @@
     if (state === GAME_STATE.CAUGHT) {
       alertEl.textContent = "DETECTED";
       alertEl.className = "stat-value danger";
+    } else if (detectionLevel > 0.05) {
+      alertEl.textContent = `WARN ${Math.round(detectionLevel * 100)}%`;
+      alertEl.className = "stat-value danger";
     } else {
       alertEl.textContent = "CLEAR";
       alertEl.className = "stat-value safe";
@@ -515,6 +519,7 @@
   function startGame() {
     state = GAME_STATE.PLAYING;
     alertFlash = 0;
+    detectionLevel = 0;
     activeHack = null;
     player.state = "idle";
     player.hackTimer = 0;
@@ -525,6 +530,8 @@
 
   function startCameraHack() {
     if (state !== GAME_STATE.PLAYING || activeHack) return;
+    let spottedThisFrame = false;
+
     for (const cam of cameras) {
       if (cam.hacked) continue;
       const dx = cam.x - player.x;
@@ -639,6 +646,8 @@
       return;
     }
 
+    let spottedThisFrame = false;
+
     for (const cam of cameras) {
       if (cam.hacked) continue;
 
@@ -677,17 +686,7 @@
         const angleToPlayer = Math.atan2(dy, dx);
         const diff = Math.abs(normalizeAngle(angleToPlayer - cam.angle));
         if (diff <= cam.fov / 2 && hasLineOfSight(cam.x, cam.y, player.x, player.y)) {
-          state = GAME_STATE.CAUGHT;
-          player.state = "detected";
-          alertFlash = 1;
-          playAlertSound();
-          updateHud();
-          showOverlay(
-            "ALERT TRIGGERED",
-            "A security camera spotted you. Click RETRY SECTOR or press R to restart.",
-            "RETRY SECTOR"
-          );
-          return;
+          spottedThisFrame = true;
         }
       }
     }
@@ -721,20 +720,31 @@
           const angleToPlayer = Math.atan2(pdy, pdx);
           const diff = Math.abs(normalizeAngle(angleToPlayer - guard.facing));
           if (diff <= guard.fov / 2 && hasLineOfSight(guard.x, guard.y, player.x, player.y)) {
-            state = GAME_STATE.CAUGHT;
-            player.state = "detected";
-            alertFlash = 1;
-            playAlertSound();
-            updateHud();
-            showOverlay(
-              "ALERT TRIGGERED",
-              "A security guard spotted you. Click RETRY SECTOR or press R to restart.",
-              "RETRY SECTOR"
-            );
-            return;
+            spottedThisFrame = true;
           }
         }
       }
+    }
+
+    if (spottedThisFrame) {
+      detectionLevel = Math.min(1, detectionLevel + dt * 1.8);
+      updateHud();
+      if (detectionLevel >= 1) {
+        state = GAME_STATE.CAUGHT;
+        player.state = "detected";
+        alertFlash = 1;
+        playAlertSound();
+        updateHud();
+        showOverlay(
+          "ALERT TRIGGERED",
+          "Security spotted you! Click RETRY SECTOR or press R to restart.",
+          "RETRY SECTOR"
+        );
+        return;
+      }
+    } else if (detectionLevel > 0) {
+      detectionLevel = Math.max(0, detectionLevel - dt * 1.2);
+      updateHud();
     }
   }
 
@@ -819,6 +829,8 @@
     }
 
     // Cameras & vision cones
+    let spottedThisFrame = false;
+
     for (const cam of cameras) {
       if (cam.patrol) {
         ctx.save();
@@ -984,6 +996,23 @@
 
     // Hacker Character
     drawHackerCharacter();
+
+    // Detection warning bar above player
+    if (state === GAME_STATE.PLAYING && detectionLevel > 0.05) {
+      const barW = 42;
+      const barH = 5;
+      const bx = player.x - barW / 2;
+      const by = player.y - 26;
+      ctx.save();
+      ctx.fillStyle = "rgba(3, 6, 12, 0.85)";
+      ctx.fillRect(bx, by, barW, barH);
+      ctx.fillStyle = detectionLevel > 0.65 ? "#ff3366" : "#ffb020";
+      ctx.fillRect(bx, by, barW * detectionLevel, barH);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, by, barW, barH);
+      ctx.restore();
+    }
 
     // Detection warning & red alert vignette
     if (state === GAME_STATE.CAUGHT) {
