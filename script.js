@@ -346,8 +346,8 @@
 
       cameras = [
         {
-          x: 220,
-          y: 90,
+          x: 210,
+          y: 110,
           angle: Math.PI * 0.4,
           sweepMin: Math.PI * 0.1,
           sweepMax: Math.PI * 0.75,
@@ -358,8 +358,8 @@
           hacked: false
         },
         {
-          x: 220,
-          y: 470,
+          x: 210,
+          y: 450,
           angle: -Math.PI * 0.4,
           sweepMin: -Math.PI * 0.75,
           sweepMax: -Math.PI * 0.1,
