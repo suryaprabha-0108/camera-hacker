@@ -44,6 +44,7 @@
   let showGrid = true;
   let alertFlash = 0;
   let audioCtx = null;
+  let activeHack = null; // { cam, progress, duration }
 
   function getAudioContext() {
     if (!audioCtx) {
@@ -329,28 +330,37 @@
   function startGame() {
     state = GAME_STATE.PLAYING;
     alertFlash = 0;
+    activeHack = null;
     player.state = "idle";
+    player.hackTimer = 0;
+    player.hackTarget = null;
     buildLevel(level);
     hideOverlay();
   }
 
-  function hackNearestCamera() {
-    if (state !== GAME_STATE.PLAYING) return;
+  function startCameraHack() {
+    if (state !== GAME_STATE.PLAYING || activeHack) return;
     for (const cam of cameras) {
       if (cam.hacked) continue;
       const dx = cam.x - player.x;
       const dy = cam.y - player.y;
       if (Math.hypot(dx, dy) <= 65) {
-        cam.hacked = true;
         player.facing = Math.atan2(dy, dx);
         player.state = "hacking";
-        player.hackTimer = 0.35;
         player.hackTarget = { x: cam.x, y: cam.y };
-        playHackSound();
-        updateHud();
+        activeHack = { cam, progress: 0, duration: 1.1 };
         break;
       }
     }
+  }
+
+  function cancelCameraHack() {
+    if (!activeHack) return;
+    activeHack = null;
+    player.hackTarget = null;
+    player.hackTimer = 0;
+    player.state = "idle";
+    playTone(320, 0.08, "sine", 0.05, 0);
   }
 
   function processInput() {
@@ -367,10 +377,21 @@
     if (state !== GAME_STATE.PLAYING) return;
 
     player.animTime += dt;
-    if (player.hackTimer > 0) {
-      player.hackTimer = Math.max(0, player.hackTimer - dt);
-      if (player.hackTimer === 0) {
-        player.hackTarget = null;
+    if (activeHack) {
+      const distToTarget = Math.hypot(activeHack.cam.x - player.x, activeHack.cam.y - player.y);
+      if (distToTarget > 75) {
+        cancelCameraHack();
+      } else {
+        player.state = "hacking";
+        activeHack.progress += dt / activeHack.duration;
+        if (activeHack.progress >= 1) {
+          activeHack.cam.hacked = true;
+          activeHack = null;
+          player.hackTarget = null;
+          player.state = "idle";
+          playHackSound();
+          updateHud();
+        }
       }
     }
 
@@ -551,21 +572,70 @@
         ctx.stroke();
       }
 
-      ctx.beginPath();
-      ctx.arc(cam.x, cam.y, 10, 0, Math.PI * 2);
-      ctx.fillStyle = cam.hacked ? "#4b5d75" : "#ff3b5c";
-      ctx.fill();
-      ctx.strokeStyle = "#ffffff";
+      // Improved Security Camera Visual
+      ctx.save();
+      ctx.translate(cam.x, cam.y);
+
+      // Mounting base
+      ctx.fillStyle = "#101b2d";
+      ctx.strokeStyle = cam.hacked ? "#3a4a60" : "#2e4f75";
       ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
 
+      // Rotating camera housing
+      ctx.rotate(cam.angle);
+      ctx.fillStyle = "#1a2b44";
+      ctx.strokeStyle = cam.hacked ? "#4b5d75" : "#00f0ff";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(-6, -6, 17, 12, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Camera lens
+      const isBeingHacked = activeHack && activeHack.cam === cam;
+      ctx.fillStyle = cam.hacked ? "#3a4a60" : isBeingHacked ? "#00ff88" : "#ff3b5c";
+      ctx.beginPath();
+      ctx.arc(10, 0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Status LED
+      ctx.fillStyle = cam.hacked ? "#4b5d75" : isBeingHacked ? "#00ff88" : "#ffb020";
+      ctx.beginPath();
+      ctx.arc(-2, 0, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
       if (!cam.hacked && state === GAME_STATE.PLAYING) {
-        const distToCam = Math.hypot(cam.x - player.x, cam.y - player.y);
-        if (distToCam <= 65) {
+        const isBeingHacked = activeHack && activeHack.cam === cam;
+        if (isBeingHacked) {
+          const barW = 54;
+          const barH = 6;
+          const bx = cam.x - barW / 2;
+          const by = cam.y - 26;
+          ctx.fillStyle = "rgba(3, 6, 12, 0.85)";
+          ctx.fillRect(bx, by, barW, barH);
           ctx.fillStyle = "#00ff88";
-          ctx.font = "bold 10px 'Share Tech Mono', monospace";
+          ctx.fillRect(bx, by, barW * Math.min(1, activeHack.progress), barH);
+          ctx.strokeStyle = "#00f0ff";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(bx, by, barW, barH);
+
+          ctx.fillStyle = "#00ff88";
+          ctx.font = "bold 9px 'Share Tech Mono', monospace";
           ctx.textAlign = "center";
-          ctx.fillText("HACK [SPACE]", cam.x, cam.y - 16);
+          ctx.fillText("HACKING [ESC]", cam.x, by - 5);
+        } else {
+          const distToCam = Math.hypot(cam.x - player.x, cam.y - player.y);
+          if (distToCam <= 65) {
+            ctx.fillStyle = "#00ff88";
+            ctx.font = "bold 10px 'Share Tech Mono', monospace";
+            ctx.textAlign = "center";
+            ctx.fillText("HACK [E]", cam.x, cam.y - 17);
+          }
         }
       }
     }
@@ -594,7 +664,7 @@
   function drawHackerCharacter() {
     // Hacking data-link beam
     if (player.state === "hacking" && player.hackTarget) {
-      const progress = 1 - player.hackTimer / 0.35;
+      const progress = activeHack ? activeHack.progress : 0.5;
       ctx.save();
       ctx.strokeStyle = "#00ff88";
       ctx.lineWidth = 2.5;
@@ -606,8 +676,8 @@
 
       ctx.setLineDash([]);
       ctx.beginPath();
-      ctx.arc(player.hackTarget.x, player.hackTarget.y, 12 + progress * 18, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(0, 255, 136, ${1 - progress})`;
+      ctx.arc(player.hackTarget.x, player.hackTarget.y, 12 + progress * 16, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(0, 255, 136, ${1 - progress * 0.6})`;
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.restore();
@@ -711,13 +781,15 @@
   }
 
   window.addEventListener("keydown", (e) => {
-    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
       e.preventDefault();
     }
     keys.add(e.code);
 
-    if (e.code === "Space") {
-      hackNearestCamera();
+    if (e.code === "KeyE") {
+      startCameraHack();
+    } else if (e.code === "Escape") {
+      cancelCameraHack();
     } else if (e.code === "KeyR") {
       startGame();
     }
