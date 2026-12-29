@@ -103,6 +103,7 @@
 
   let walls = [];
   let cameras = [];
+  let guards = [];
   let nodes = [];
   let safeZones = [];
   let exitZone = { x: 820, y: 240, w: 54, h: 80 };
@@ -212,6 +213,7 @@
 
     if (sector === 1) {
       safeZones = [];
+      guards = [];
       exitZone = { x: 824, y: 240, w: 52, h: 80 };
 
       // Sector 01: Beginner-friendly vertical corridor layout
@@ -319,6 +321,23 @@
         { x: 530, y: 280, radius: 10, collected: false },
         { x: 770, y: 260, radius: 10, collected: false }
       ];
+
+      guards = [
+        {
+          x: 410,
+          y: 280,
+          facing: 0,
+          speed: 75,
+          range: 145,
+          fov: 0.55,
+          animTime: 0,
+          wpIndex: 1,
+          waypoints: [
+            { x: 410, y: 280 },
+            { x: 615, y: 280 }
+          ]
+        }
+      ];
     } else {
       // Sector 03+: Advanced facility with multiple routes, safe zone, and 4 cameras
       player.x = 52;
@@ -346,32 +365,34 @@
 
       cameras = [
         {
-          x: 210,
-          y: 110,
-          angle: Math.PI * 0.4,
-          sweepMin: Math.PI * 0.1,
-          sweepMax: Math.PI * 0.75,
+          x: 200,
+          y: 160,
+          angle: Math.PI * 0.25,
+          sweepMin: -Math.PI * 0.1,
+          sweepMax: Math.PI * 0.55,
           dir: 1,
           speed: baseSpeed * 1.05,
           range: 175,
           fov: 0.48,
-          hacked: false
+          hacked: false,
+          patrol: { x1: 185, y: 120, x2: 185, y: 210, speed: 45, t: 0.3, dir: 1 }
         },
         {
-          x: 210,
-          y: 450,
-          angle: -Math.PI * 0.4,
-          sweepMin: -Math.PI * 0.75,
-          sweepMax: -Math.PI * 0.1,
+          x: 200,
+          y: 400,
+          angle: -Math.PI * 0.25,
+          sweepMin: -Math.PI * 0.55,
+          sweepMax: Math.PI * 0.1,
           dir: -1,
           speed: baseSpeed * 1.05,
           range: 175,
           fov: 0.48,
-          hacked: false
+          hacked: false,
+          patrol: { x1: 185, y: 350, x2: 185, y: 440, speed: 45, t: 0.7, dir: -1 }
         },
         {
           x: 610,
-          y: 160,
+          y: 180,
           angle: Math.PI * 0.65,
           sweepMin: Math.PI * 0.3,
           sweepMax: Math.PI * 0.95,
@@ -380,11 +401,11 @@
           range: 185,
           fov: 0.5,
           hacked: false,
-          patrol: { x1: 560, y: 160, x2: 660, y: 160, speed: 60, t: 0.5, dir: 1 }
+          patrol: { x1: 560, y: 180, x2: 650, y: 180, speed: 60, t: 0.4, dir: 1 }
         },
         {
           x: 610,
-          y: 400,
+          y: 380,
           angle: -Math.PI * 0.65,
           sweepMin: -Math.PI * 0.95,
           sweepMax: -Math.PI * 0.3,
@@ -393,7 +414,7 @@
           range: 185,
           fov: 0.5,
           hacked: false,
-          patrol: { x1: 560, y: 400, x2: 660, y: 400, speed: 60, t: 0.5, dir: -1 }
+          patrol: { x1: 560, y: 380, x2: 650, y: 380, speed: 60, t: 0.6, dir: -1 }
         }
       ];
 
@@ -402,6 +423,37 @@
         { x: 580, y: 40, radius: 10, collected: false },
         { x: 580, y: 520, radius: 10, collected: false },
         { x: 770, y: 280, radius: 10, collected: false }
+      ];
+
+      guards = [
+        {
+          x: 310,
+          y: 160,
+          facing: Math.PI * 0.5,
+          speed: 85,
+          range: 150,
+          fov: 0.55,
+          animTime: 0,
+          wpIndex: 1,
+          waypoints: [
+            { x: 310, y: 160 },
+            { x: 310, y: 400 }
+          ]
+        },
+        {
+          x: 685,
+          y: 140,
+          facing: Math.PI * 0.5,
+          speed: 90,
+          range: 155,
+          fov: 0.55,
+          animTime: 0,
+          wpIndex: 1,
+          waypoints: [
+            { x: 685, y: 140 },
+            { x: 685, y: 420 }
+          ]
+        }
       ];
     }
 
@@ -639,6 +691,51 @@
         }
       }
     }
+
+    // Patrolling security guards
+    for (const guard of guards) {
+      guard.animTime += dt;
+      const target = guard.waypoints[guard.wpIndex];
+      const gdx = target.x - guard.x;
+      const gdy = target.y - guard.y;
+      const gDist = Math.hypot(gdx, gdy);
+
+      if (gDist < 4) {
+        guard.wpIndex = (guard.wpIndex + 1) % guard.waypoints.length;
+      } else {
+        const targetAngle = Math.atan2(gdy, gdx);
+        const angleDiff = normalizeAngle(targetAngle - guard.facing);
+        guard.facing = normalizeAngle(guard.facing + angleDiff * Math.min(1, dt * 8));
+        guard.x += (gdx / gDist) * guard.speed * dt;
+        guard.y += (gdy / gDist) * guard.speed * dt;
+      }
+
+      const playerInSafeZone = safeZones.some((sz) =>
+        circleRectCollide(player.x, player.y, player.radius, sz)
+      );
+      if (!playerInSafeZone) {
+        const pdx = player.x - guard.x;
+        const pdy = player.y - guard.y;
+        const pDist = Math.hypot(pdx, pdy);
+        if (pDist <= guard.range) {
+          const angleToPlayer = Math.atan2(pdy, pdx);
+          const diff = Math.abs(normalizeAngle(angleToPlayer - guard.facing));
+          if (diff <= guard.fov / 2 && hasLineOfSight(guard.x, guard.y, player.x, player.y)) {
+            state = GAME_STATE.CAUGHT;
+            player.state = "detected";
+            alertFlash = 1;
+            playAlertSound();
+            updateHud();
+            showOverlay(
+              "ALERT TRIGGERED",
+              "A security guard spotted you. Click RETRY SECTOR or press R to restart.",
+              "RETRY SECTOR"
+            );
+            return;
+          }
+        }
+      }
+    }
   }
 
   function drawGrid() {
@@ -758,21 +855,21 @@
       ctx.translate(cam.x, cam.y);
 
       // Mounting base
-      ctx.fillStyle = "#101b2d";
-      ctx.strokeStyle = cam.hacked ? "#3a4a60" : "#2e4f75";
-      ctx.lineWidth = 1.5;
+      ctx.fillStyle = "#1c2f4a";
+      ctx.strokeStyle = cam.hacked ? "#4b5d75" : "#00f0ff";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       // Rotating camera housing
       ctx.rotate(cam.angle);
-      ctx.fillStyle = "#1a2b44";
-      ctx.strokeStyle = cam.hacked ? "#4b5d75" : "#00f0ff";
-      ctx.lineWidth = 1.4;
+      ctx.fillStyle = "#29466e";
+      ctx.strokeStyle = cam.hacked ? "#4b5d75" : "#ffffff";
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.roundRect(-6, -6, 17, 12, 3);
+      ctx.roundRect(-7, -7, 19, 14, 3);
       ctx.fill();
       ctx.stroke();
 
@@ -824,6 +921,65 @@
           }
         }
       }
+    }
+
+    // Security guards & detection cones
+    for (const guard of guards) {
+      const rayCount = 20;
+      const startAngle = guard.facing - guard.fov / 2;
+      ctx.beginPath();
+      ctx.moveTo(guard.x, guard.y);
+      for (let i = 0; i <= rayCount; i++) {
+        const rayAngle = startAngle + (guard.fov * i) / rayCount;
+        const hit = castVisionRay(guard.x, guard.y, rayAngle, guard.range);
+        ctx.lineTo(hit.x, hit.y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = "rgba(255, 176, 32, 0.2)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 176, 32, 0.65)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Guard character
+      ctx.save();
+      ctx.translate(guard.x, guard.y);
+      ctx.rotate(guard.facing);
+      const gait = Math.sin(guard.animTime * 9);
+
+      ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 12, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#2b1d14";
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-2, -5);
+      ctx.lineTo(gait * 6, -6);
+      ctx.moveTo(-2, 5);
+      ctx.lineTo(-gait * 6, 6);
+      ctx.stroke();
+
+      ctx.fillStyle = "#3a2228";
+      ctx.strokeStyle = "#ffb020";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 7.5, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#181a24";
+      ctx.beginPath();
+      ctx.arc(1, 0, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#ffb020";
+      ctx.beginPath();
+      ctx.roundRect(4, -4, 3.5, 8, 1.5);
+      ctx.fill();
+      ctx.restore();
     }
 
     // Hacker Character
