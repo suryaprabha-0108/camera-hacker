@@ -523,6 +523,10 @@
     keys.delete(e.code);
   });
 
+  window.addEventListener("blur", () => {
+    keys.clear();
+  });
+
   overlayBtn.addEventListener("click", () => {
     if (state === GAME_STATE.VICTORY) {
       level += 1;
