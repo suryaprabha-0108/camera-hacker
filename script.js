@@ -57,6 +57,7 @@
   let walls = [];
   let cameras = [];
   let nodes = [];
+  let exitZone = { x: 820, y: 240, w: 54, h: 80 };
 
   function normalizeAngle(angle) {
     while (angle > Math.PI) angle -= Math.PI * 2;
@@ -80,61 +81,69 @@
     player.x = 60;
     player.y = canvas.height / 2;
 
+    exitZone = { x: 824, y: 240, w: 52, h: 80 };
+
+    // Corridors & walls
     walls = [
-      { x: 220, y: 90, w: 26, h: 170 },
-      { x: 220, y: 320, w: 26, h: 160 },
-      { x: 470, y: 150, w: 26, h: 250 },
-      { x: 680, y: 70, w: 26, h: 160 },
-      { x: 680, y: 340, w: 26, h: 150 }
+      // Entry corridor walls
+      { x: 180, y: 40, w: 26, h: 175 },
+      { x: 180, y: 345, w: 26, h: 175 },
+      // Central divider with top & bottom corridor openings
+      { x: 430, y: 140, w: 26, h: 280 },
+      // Exit corridor walls
+      { x: 690, y: 40, w: 26, h: 175 },
+      { x: 690, y: 345, w: 26, h: 175 }
     ];
 
-    const baseSpeed = 0.65 + (sector - 1) * 0.18;
+    const baseSpeed = 0.52 + (sector - 1) * 0.16;
     cameras = [
       {
-        x: 340,
-        y: 110,
-        angle: 0.4,
-        sweepMin: -0.3,
-        sweepMax: 1.6,
+        x: 540,
+        y: 120,
+        angle: Math.PI * 0.55,
+        sweepMin: Math.PI * 0.25,
+        sweepMax: Math.PI * 0.85,
         dir: 1,
         speed: baseSpeed,
-        range: 190,
-        fov: 0.55,
-        hacked: false
-      },
-      {
-        x: 590,
-        y: 440,
-        angle: -1.8,
-        sweepMin: -2.6,
-        sweepMax: -0.7,
-        dir: 1,
-        speed: baseSpeed * 1.1,
-        range: 200,
-        fov: 0.55,
+        range: 175,
+        fov: 0.48,
         hacked: false
       }
     ];
 
     if (sector >= 2) {
       cameras.push({
-        x: 780,
-        y: 260,
-        angle: Math.PI,
-        sweepMin: Math.PI - 0.9,
-        sweepMax: Math.PI + 0.9,
+        x: 320,
+        y: 440,
+        angle: -Math.PI * 0.5,
+        sweepMin: -Math.PI * 0.85,
+        sweepMax: -Math.PI * 0.15,
+        dir: 1,
+        speed: baseSpeed * 1.1,
+        range: 180,
+        fov: 0.5,
+        hacked: false
+      });
+    }
+
+    if (sector >= 3) {
+      cameras.push({
+        x: 770,
+        y: 120,
+        angle: Math.PI * 0.6,
+        sweepMin: Math.PI * 0.35,
+        sweepMax: Math.PI * 0.85,
         dir: 1,
         speed: baseSpeed * 1.15,
-        range: 185,
+        range: 175,
         fov: 0.5,
         hacked: false
       });
     }
 
     nodes = [
-      { x: 350, y: 450, radius: 10, collected: false },
-      { x: 580, y: 110, radius: 10, collected: false },
-      { x: 820, y: 450, radius: 10, collected: false }
+      { x: 300, y: 110, radius: 10, collected: false },
+      { x: 560, y: 440, radius: 10, collected: false }
     ];
 
     updateHud();
@@ -169,7 +178,7 @@
     overlayBadge.textContent = "TERMINAL_ACCESS";
     overlayTitle.textContent = "CAMERA HACKER";
     overlayMessage.textContent =
-      "Infiltrate the security grid, disable sweeping cameras with SPACE, and extract all data nodes.";
+      "Mission: Collect all green data nodes, avoid or hack the security camera with SPACE, then reach the EXIT.";
     mainMenuActions.classList.remove("hidden");
     overlay.classList.remove("hidden");
   }
@@ -278,7 +287,8 @@
       }
     }
 
-    if (nodes.every((n) => n.collected)) {
+    const allNodesCollected = nodes.every((n) => n.collected);
+    if (allNodesCollected && circleRectCollide(player.x, player.y, player.radius, exitZone)) {
       state = GAME_STATE.VICTORY;
       showOverlay(
         "SECTOR CLEARED",
@@ -353,6 +363,22 @@
       ctx.fillRect(w.x, w.y, w.w, w.h);
       ctx.strokeRect(w.x, w.y, w.w, w.h);
     }
+
+    // Exit zone
+    const exitUnlocked = nodes.every((n) => n.collected);
+    ctx.save();
+    ctx.fillStyle = exitUnlocked ? "rgba(0, 255, 136, 0.18)" : "rgba(120, 147, 176, 0.1)";
+    ctx.strokeStyle = exitUnlocked ? "#00ff88" : "#4b5d75";
+    ctx.lineWidth = 2;
+    ctx.fillRect(exitZone.x, exitZone.y, exitZone.w, exitZone.h);
+    ctx.strokeRect(exitZone.x, exitZone.y, exitZone.w, exitZone.h);
+
+    ctx.fillStyle = exitUnlocked ? "#00ff88" : "#7893b0";
+    ctx.font = "bold 12px Orbitron, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("EXIT", exitZone.x + exitZone.w / 2, exitZone.y + exitZone.h / 2);
+    ctx.restore();
 
     // Data nodes
     for (const node of nodes) {
