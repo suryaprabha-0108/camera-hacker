@@ -44,6 +44,9 @@
   let showGrid = true;
   let alertFlash = 0;
   let detectionLevel = 0; // 0.0 -> 1.0 fair warning meter
+  let missionTime = 0;
+  let deaths = 0;
+  let victoryPulse = 0;
   let audioCtx = null;
   let activeHack = null; // { cam, progress, duration }
   let hackFeedback = null; // { text, color, timer }
@@ -657,7 +660,8 @@
 
       terminals = [
         { x: 210, y: 90, label: "CORE CTRL", activated: false, action: "door", targetIndex: 0 },
-        { x: 455, y: 450, label: "FINAL CTRL", activated: false, action: "door", targetIndex: 1 }
+        { x: 455, y: 450, label: "FINAL CTRL", activated: false, action: "door", targetIndex: 1 },
+        { x: 455, y: 280, label: "MAINFRAME", activated: false, action: "none", targetIndex: -1 }
       ];
 
       cameras = [
@@ -842,6 +846,9 @@
       updateHud();
     } else {
       activeCheckpoint = null;
+      missionTime = 0;
+      deaths = 0;
+      victoryPulse = 0;
       buildLevel(level);
     }
     hideOverlay();
@@ -901,8 +908,12 @@
   }
 
   function update(dt) {
+    if (state === GAME_STATE.VICTORY && victoryPulse > 0) {
+      victoryPulse = Math.max(0, victoryPulse - dt * 0.9);
+    }
     if (state !== GAME_STATE.PLAYING) return;
 
+    missionTime += dt;
     player.animTime += dt;
     if (hackFeedback) {
       hackFeedback.timer -= dt;
@@ -987,13 +998,27 @@
 
     if (isMissionComplete() && circleRectCollide(player.x, player.y, player.radius, exitZone)) {
       state = GAME_STATE.VICTORY;
-      unlockedLevel = Math.max(unlockedLevel, level + 1);
-      localStorage.setItem("cameraHackerUnlockedLevel", String(unlockedLevel));
-      showOverlay(
-        "SECTOR CLEARED",
-        `Sector ${String(level).padStart(2, "0")} breached. Sector ${String(level + 1).padStart(2, "0")} is now unlocked!`,
-        "NEXT SECTOR"
+      victoryPulse = 1;
+      playNodeSound();
+      const finalScore = Math.max(
+        100,
+        1000 + nodes.length * 150 + cameras.length * 200 - Math.floor(missionTime * 5) - deaths * 150
       );
+      unlockedLevel = Math.max(unlockedLevel, Math.min(5, level + 1));
+      localStorage.setItem("cameraHackerUnlockedLevel", String(unlockedLevel));
+      if (level >= 5) {
+        showOverlay(
+          "MISSION COMPLETED",
+          `Crimson Core breached! Final Score: ${finalScore} pts (Time: ${Math.floor(missionTime)}s).`,
+          "REPLAY"
+        );
+      } else {
+        showOverlay(
+          "SECTOR CLEARED",
+          `Sector ${String(level).padStart(2, "0")} breached! Final Score: ${finalScore} pts. Sector ${String(level + 1).padStart(2, "0")} unlocked!`,
+          "NEXT SECTOR"
+        );
+      }
       return;
     }
 
@@ -1082,6 +1107,7 @@
       updateHud();
       if (detectionLevel >= 1) {
         state = GAME_STATE.CAUGHT;
+        deaths += 1;
         player.state = "detected";
         alertFlash = 1;
         playAlertSound();
@@ -1439,6 +1465,18 @@
       ctx.restore();
     }
 
+    // Victory animation pulse
+    if (state === GAME_STATE.VICTORY && victoryPulse > 0) {
+      const radius = (1 - victoryPulse) * 260;
+      ctx.save();
+      ctx.strokeStyle = `rgba(0, 255, 136, ${victoryPulse})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(exitZone.x + exitZone.w / 2, exitZone.y + exitZone.h / 2, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Detection warning & red alert vignette
     if (state === GAME_STATE.CAUGHT) {
       ctx.save();
@@ -1623,7 +1661,7 @@
 
   overlayBtn.addEventListener("click", () => {
     if (state === GAME_STATE.VICTORY) {
-      level += 1;
+      if (level < 5) level += 1;
       startGame(false);
     } else if (state === GAME_STATE.CAUGHT && activeCheckpoint) {
       startGame(true);
