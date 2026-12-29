@@ -337,6 +337,10 @@
     }
   }
 
+  function isMissionComplete() {
+    return nodes.every((n) => n.collected) && cameras.every((c) => c.hacked);
+  }
+
   function hideAllMenuPanels() {
     mainMenuActions.classList.add("hidden");
     levelSelectPanel.classList.add("hidden");
@@ -350,7 +354,7 @@
     overlayBadge.textContent = "TERMINAL_ACCESS";
     overlayTitle.textContent = "CAMERA HACKER";
     overlayMessage.textContent =
-      "Mission: Collect all green data nodes, avoid or hack the security camera with SPACE, then reach the EXIT.";
+      "Mission: Collect all green data nodes, hack all security cameras with E, then reach the EXIT.";
     mainMenuActions.classList.remove("hidden");
     overlay.classList.remove("hidden");
   }
@@ -484,8 +488,7 @@
       }
     }
 
-    const allNodesCollected = nodes.every((n) => n.collected);
-    if (allNodesCollected && circleRectCollide(player.x, player.y, player.radius, exitZone)) {
+    if (isMissionComplete() && circleRectCollide(player.x, player.y, player.radius, exitZone)) {
       state = GAME_STATE.VICTORY;
       unlockedLevel = Math.max(unlockedLevel, level + 1);
       localStorage.setItem("cameraHackerUnlockedLevel", String(unlockedLevel));
@@ -566,7 +569,7 @@
     }
 
     // Exit zone
-    const exitUnlocked = nodes.every((n) => n.collected);
+    const exitUnlocked = isMissionComplete();
     ctx.save();
     ctx.fillStyle = exitUnlocked ? "rgba(0, 255, 136, 0.18)" : "rgba(120, 147, 176, 0.1)";
     ctx.strokeStyle = exitUnlocked ? "#00ff88" : "#4b5d75";
