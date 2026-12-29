@@ -46,6 +46,7 @@
   let detectionLevel = 0; // 0.0 -> 1.0 fair warning meter
   let audioCtx = null;
   let activeHack = null; // { cam, progress, duration }
+  let hackFeedback = null; // { text, color, timer }
 
   function getAudioContext() {
     if (!audioCtx) {
@@ -724,12 +725,13 @@
     }
   }
 
-  function cancelCameraHack() {
+  function cancelCameraHack(reason = "HACK CANCELLED") {
     if (!activeHack) return;
     activeHack = null;
     player.hackTarget = null;
     player.hackTimer = 0;
     player.state = "idle";
+    hackFeedback = { text: reason, color: "#ffb020", timer: 1.1 };
     playTone(320, 0.08, "sine", 0.05, 0);
   }
 
@@ -747,10 +749,15 @@
     if (state !== GAME_STATE.PLAYING) return;
 
     player.animTime += dt;
+    if (hackFeedback) {
+      hackFeedback.timer -= dt;
+      if (hackFeedback.timer <= 0) hackFeedback = null;
+    }
+
     if (activeHack) {
       const distToTarget = Math.hypot(activeHack.cam.x - player.x, activeHack.cam.y - player.y);
       if (distToTarget > 75) {
-        cancelCameraHack();
+        cancelCameraHack("OUT OF RANGE");
       } else {
         player.state = "hacking";
         activeHack.progress += dt / activeHack.duration;
@@ -759,6 +766,7 @@
           activeHack = null;
           player.hackTarget = null;
           player.state = "idle";
+          hackFeedback = { text: "HACK COMPLETE", color: "#00ff88", timer: 1.2 };
           playHackSound();
           updateHud();
         }
@@ -1226,6 +1234,17 @@
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 1;
       ctx.strokeRect(bx, by, barW, barH);
+      ctx.restore();
+    }
+
+    // Hack success / failure feedback toast
+    if (hackFeedback) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, hackFeedback.timer * 1.5);
+      ctx.fillStyle = hackFeedback.color;
+      ctx.font = "bold 12px Orbitron, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(hackFeedback.text, player.x, player.y - 34);
       ctx.restore();
     }
 
