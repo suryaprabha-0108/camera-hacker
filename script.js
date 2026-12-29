@@ -110,6 +110,8 @@
   let guards = [];
   let nodes = [];
   let safeZones = [];
+  let checkpoints = [];
+  let activeCheckpoint = null;
   let exitZone = { x: 820, y: 240, w: 54, h: 80 };
 
   function normalizeAngle(angle) {
@@ -222,6 +224,7 @@
 
     if (sector === 1) {
       safeZones = [];
+      checkpoints = [];
       guards = [];
       doors = [];
       terminals = [];
@@ -269,6 +272,7 @@
       ];
     } else if (sector === 2) {
       safeZones = [];
+      checkpoints = [{ x: 410, y: 280, reached: false }];
       doors = [];
       terminals = [];
       // Sector 02: Multi-corridor security facility with obstacles
@@ -352,6 +356,7 @@
         }
       ];
     } else if (sector === 3) {
+      checkpoints = [{ x: 438, y: 280, reached: false }];
       doors = [];
       terminals = [];
       // Sector 03: Advanced facility with multiple routes, safe zone, and 4 cameras
@@ -620,6 +625,7 @@
           targetIndex: 3
         }
       ];
+      checkpoints = [{ x: 460, y: 280, reached: false }];
     }
 
     updateHud();
@@ -680,7 +686,7 @@
     overlay.classList.add("hidden");
   }
 
-  function startGame() {
+  function startGame(fromCheckpoint = false) {
     state = GAME_STATE.PLAYING;
     alertFlash = 0;
     detectionLevel = 0;
@@ -688,7 +694,14 @@
     player.state = "idle";
     player.hackTimer = 0;
     player.hackTarget = null;
-    buildLevel(level);
+    if (fromCheckpoint && activeCheckpoint) {
+      player.x = activeCheckpoint.x;
+      player.y = activeCheckpoint.y;
+      updateHud();
+    } else {
+      activeCheckpoint = null;
+      buildLevel(level);
+    }
     hideOverlay();
   }
 
@@ -808,6 +821,15 @@
       resolveCircleRectCollisions(player, solids);
     } else if (player.hackTimer === 0) {
       player.state = "idle";
+    }
+
+    for (const cp of checkpoints) {
+      if (!cp.reached && Math.hypot(player.x - cp.x, player.y - cp.y) <= 22) {
+        cp.reached = true;
+        activeCheckpoint = { x: cp.x, y: cp.y };
+        hackFeedback = { text: "CHECKPOINT SAVED", color: "#00f0ff", timer: 1.2 };
+        playNodeSound();
+      }
     }
 
     for (const node of nodes) {
@@ -1004,6 +1026,24 @@
       ctx.restore();
     }
 
+    // Checkpoints
+    for (const cp of checkpoints) {
+      ctx.save();
+      ctx.strokeStyle = cp.reached ? "#00ff88" : "#00f0ff";
+      ctx.fillStyle = cp.reached ? "rgba(0, 255, 136, 0.16)" : "rgba(0, 240, 255, 0.1)";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(cp.x, cp.y, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = cp.reached ? "#00ff88" : "#00f0ff";
+      ctx.font = "bold 8px 'Share Tech Mono', monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(cp.reached ? "CP OK" : "CHECKPOINT", cp.x, cp.y - 18);
+      ctx.restore();
+    }
+
     // Safe zones
     for (const sz of safeZones) {
       ctx.save();
@@ -1040,6 +1080,15 @@
     ctx.restore();
 
     // Data nodes
+    for (const cp of checkpoints) {
+      if (!cp.reached && Math.hypot(player.x - cp.x, player.y - cp.y) <= 22) {
+        cp.reached = true;
+        activeCheckpoint = { x: cp.x, y: cp.y };
+        hackFeedback = { text: "CHECKPOINT SAVED", color: "#00f0ff", timer: 1.2 };
+        playNodeSound();
+      }
+    }
+
     for (const node of nodes) {
       if (node.collected) continue;
       ctx.beginPath();
@@ -1433,8 +1482,12 @@
   overlayBtn.addEventListener("click", () => {
     if (state === GAME_STATE.VICTORY) {
       level += 1;
+      startGame(false);
+    } else if (state === GAME_STATE.CAUGHT && activeCheckpoint) {
+      startGame(true);
+    } else {
+      startGame(false);
     }
-    startGame();
   });
 
   btnPlay.addEventListener("click", () => {
