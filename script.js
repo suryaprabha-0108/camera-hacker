@@ -176,70 +176,104 @@
     player.x = 60;
     player.y = canvas.height / 2;
 
-    exitZone = { x: 824, y: 240, w: 52, h: 80 };
-
-    // Corridors & walls
-    walls = [
-      // Entry corridor walls
-      { x: 180, y: 40, w: 26, h: 175 },
-      { x: 180, y: 345, w: 26, h: 175 },
-      // Central divider with top & bottom corridor openings
-      { x: 430, y: 140, w: 26, h: 280 },
-      // Exit corridor walls
-      { x: 690, y: 40, w: 26, h: 175 },
-      { x: 690, y: 345, w: 26, h: 175 }
-    ];
-
     const baseSpeed = 0.52 + (sector - 1) * 0.16;
-    cameras = [
-      {
-        x: 540,
-        y: 120,
-        angle: Math.PI * 0.55,
-        sweepMin: Math.PI * 0.25,
-        sweepMax: Math.PI * 0.85,
-        dir: 1,
-        speed: baseSpeed,
-        range: 175,
-        fov: 0.48,
-        hacked: false
-      }
-    ];
 
-    if (sector >= 2) {
-      cameras.push({
-        x: 320,
-        y: 440,
-        angle: -Math.PI * 0.5,
-        sweepMin: -Math.PI * 0.85,
-        sweepMax: -Math.PI * 0.15,
-        dir: 1,
-        speed: baseSpeed * 1.1,
-        range: 180,
-        fov: 0.5,
-        hacked: false
-      });
+    if (sector === 1) {
+      exitZone = { x: 824, y: 240, w: 52, h: 80 };
+
+      // Sector 01: Beginner-friendly vertical corridor layout
+      walls = [
+        { x: 180, y: 40, w: 26, h: 175 },
+        { x: 180, y: 345, w: 26, h: 175 },
+        { x: 430, y: 140, w: 26, h: 280 },
+        { x: 690, y: 40, w: 26, h: 175 },
+        { x: 690, y: 345, w: 26, h: 175 }
+      ];
+
+      cameras = [
+        {
+          x: 540,
+          y: 120,
+          angle: Math.PI * 0.55,
+          sweepMin: Math.PI * 0.25,
+          sweepMax: Math.PI * 0.85,
+          dir: 1,
+          speed: baseSpeed,
+          range: 175,
+          fov: 0.48,
+          hacked: false
+        }
+      ];
+
+      nodes = [
+        { x: 300, y: 110, radius: 10, collected: false },
+        { x: 560, y: 440, radius: 10, collected: false }
+      ];
+    } else {
+      // Sector 02+: Challenging multi-corridor security facility with obstacles
+      player.x = 55;
+      player.y = 485;
+      exitZone = { x: 824, y: 50, w: 52, h: 80 };
+
+      walls = [
+        // Lower-left entry corridor
+        { x: 130, y: 360, w: 24, h: 160 },
+        { x: 130, y: 210, w: 210, h: 24 },
+        // Central server-room obstacles
+        { x: 340, y: 90, w: 24, h: 144 },
+        { x: 340, y: 330, w: 24, h: 150 },
+        { x: 470, y: 220, w: 120, h: 24 },
+        { x: 470, y: 340, w: 120, h: 24 },
+        // Upper-right security wing
+        { x: 660, y: 40, w: 24, h: 210 },
+        { x: 660, y: 330, w: 24, h: 190 }
+      ];
+
+      cameras = [
+        {
+          x: 240,
+          y: 120,
+          angle: Math.PI * 0.35,
+          sweepMin: Math.PI * 0.05,
+          sweepMax: Math.PI * 0.7,
+          dir: 1,
+          speed: baseSpeed * 1.05,
+          range: 185,
+          fov: 0.5,
+          hacked: false
+        },
+        {
+          x: 530,
+          y: 130,
+          angle: Math.PI * 0.6,
+          sweepMin: Math.PI * 0.25,
+          sweepMax: Math.PI * 0.9,
+          dir: -1,
+          speed: baseSpeed * 1.15,
+          range: 190,
+          fov: 0.52,
+          hacked: false
+        },
+        {
+          x: 760,
+          y: 430,
+          angle: -Math.PI * 0.55,
+          sweepMin: -Math.PI * 0.9,
+          sweepMax: -Math.PI * 0.2,
+          dir: 1,
+          speed: baseSpeed * 1.2,
+          range: 195,
+          fov: 0.5,
+          hacked: false
+        }
+      ];
+
+      nodes = [
+        { x: 240, y: 460, radius: 10, collected: false },
+        { x: 530, y: 280, radius: 10, collected: false },
+        { x: 770, y: 260, radius: 10, collected: false }
+      ];
     }
-
-    if (sector >= 3) {
-      cameras.push({
-        x: 770,
-        y: 120,
-        angle: Math.PI * 0.6,
-        sweepMin: Math.PI * 0.35,
-        sweepMax: Math.PI * 0.85,
-        dir: 1,
-        speed: baseSpeed * 1.15,
-        range: 175,
-        fov: 0.5,
-        hacked: false
-      });
-    }
-
-    nodes = [
-      { x: 300, y: 110, radius: 10, collected: false },
-      { x: 560, y: 440, radius: 10, collected: false }
-    ];
 
     updateHud();
   }
