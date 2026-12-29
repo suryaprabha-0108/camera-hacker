@@ -8,9 +8,25 @@
   const alertEl = document.getElementById("alert-value");
 
   const overlay = document.getElementById("overlay");
+  const overlayBadge = document.getElementById("overlay-badge");
   const overlayTitle = document.getElementById("overlay-title");
   const overlayMessage = document.getElementById("overlay-message");
   const overlayBtn = document.getElementById("overlay-btn");
+
+  const mainMenuActions = document.getElementById("main-menu-actions");
+  const levelSelectPanel = document.getElementById("level-select-panel");
+  const settingsPanel = document.getElementById("settings-panel");
+  const missionActions = document.getElementById("mission-actions");
+
+  const btnPlay = document.getElementById("btn-play");
+  const btnLevelSelect = document.getElementById("btn-level-select");
+  const btnSettings = document.getElementById("btn-settings");
+  const btnExit = document.getElementById("btn-exit");
+  const btnLevelBack = document.getElementById("btn-level-back");
+  const btnSettingsBack = document.getElementById("btn-settings-back");
+  const btnReturnMenu = document.getElementById("btn-return-menu");
+  const settingSpeed = document.getElementById("setting-speed");
+  const settingGrid = document.getElementById("setting-grid");
 
   const keys = new Set();
   const GAME_STATE = {
@@ -23,6 +39,7 @@
   let state = GAME_STATE.MENU;
   let level = 1;
   let lastTime = 0;
+  let showGrid = true;
 
   const player = {
     x: 60,
@@ -133,10 +150,31 @@
     }
   }
 
+  function hideAllMenuPanels() {
+    mainMenuActions.classList.add("hidden");
+    levelSelectPanel.classList.add("hidden");
+    settingsPanel.classList.add("hidden");
+    missionActions.classList.add("hidden");
+  }
+
+  function showMainMenu() {
+    state = GAME_STATE.MENU;
+    hideAllMenuPanels();
+    overlayBadge.textContent = "TERMINAL_ACCESS";
+    overlayTitle.textContent = "CAMERA HACKER";
+    overlayMessage.textContent =
+      "Infiltrate the security grid, disable sweeping cameras with SPACE, and extract all data nodes.";
+    mainMenuActions.classList.remove("hidden");
+    overlay.classList.remove("hidden");
+  }
+
   function showOverlay(title, message, buttonText) {
+    hideAllMenuPanels();
+    overlayBadge.textContent = state === GAME_STATE.CAUGHT ? "SECURITY_ALERT" : "SECTOR_COMPLETE";
     overlayTitle.textContent = title;
     overlayMessage.textContent = message;
     overlayBtn.textContent = buttonText;
+    missionActions.classList.remove("hidden");
     overlay.classList.remove("hidden");
   }
 
@@ -270,7 +308,9 @@
 
   function draw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    drawGrid();
+    if (showGrid) {
+      drawGrid();
+    }
 
     // Walls
     ctx.fillStyle = "#18283e";
@@ -364,11 +404,60 @@
     startGame();
   });
 
+  btnPlay.addEventListener("click", () => {
+    level = 1;
+    startGame();
+  });
+
+  btnLevelSelect.addEventListener("click", () => {
+    hideAllMenuPanels();
+    overlayBadge.textContent = "SECTOR_SELECTION";
+    overlayTitle.textContent = "SELECT SECTOR";
+    overlayMessage.textContent = "Choose a security sector to infiltrate.";
+    levelSelectPanel.classList.remove("hidden");
+  });
+
+  document.querySelectorAll(".level-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      level = Number(btn.dataset.level) || 1;
+      startGame();
+    });
+  });
+
+  btnLevelBack.addEventListener("click", showMainMenu);
+
+  btnSettings.addEventListener("click", () => {
+    hideAllMenuPanels();
+    overlayBadge.textContent = "SYSTEM_CONFIG";
+    overlayTitle.textContent = "SETTINGS";
+    overlayMessage.textContent = "Configure agent speed and tactical display.";
+    settingsPanel.classList.remove("hidden");
+  });
+
+  settingSpeed.addEventListener("change", () => {
+    player.speed = Number(settingSpeed.value) || 210;
+  });
+
+  settingGrid.addEventListener("change", () => {
+    showGrid = settingGrid.checked;
+  });
+
+  btnSettingsBack.addEventListener("click", showMainMenu);
+
+  btnExit.addEventListener("click", () => {
+    window.close();
+    hideAllMenuPanels();
+    overlayBadge.textContent = "DISCONNECTED";
+    overlayTitle.textContent = "SESSION TERMINATED";
+    overlayMessage.textContent = "You have exited the Camera Hacker terminal. You may close this tab or return to the menu.";
+    missionActions.classList.remove("hidden");
+    overlayBtn.textContent = "RECONNECT";
+    state = GAME_STATE.MENU;
+  });
+
+  btnReturnMenu.addEventListener("click", showMainMenu);
+
   buildLevel(level);
-  showOverlay(
-    "SYSTEM BREACH",
-    "Use WASD or Arrow Keys to move. Press SPACE near a camera to disable it. Collect all data nodes to advance.",
-    "START MISSION"
-  );
+  showMainMenu();
   requestAnimationFrame(loop);
 })();

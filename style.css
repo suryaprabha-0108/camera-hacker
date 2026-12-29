@@ -257,24 +257,148 @@ body {
   margin-bottom: 20px;
 }
 
-.overlay-card button {
-  font-family: var(--font-display);
-  background: linear-gradient(135deg, var(--neon-blue), var(--neon-green));
-  color: #031018;
-  border: none;
-  border-radius: 6px;
-  padding: 11px 24px;
-  font-size: 0.85rem;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  cursor: pointer;
-  box-shadow: 0 0 20px rgba(0, 240, 255, 0.35);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+.menu-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.overlay-card button:hover {
+.menu-actions.hidden,
+.sub-panel.hidden {
+  display: none;
+}
+
+.menu-btn {
+  position: relative;
+  width: 100%;
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  padding: 12px 20px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 240, 255, 0.35);
+  background: rgba(0, 240, 255, 0.08);
+  color: var(--neon-blue);
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+
+.menu-btn::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+  transition: left 0.45s ease;
+}
+
+.menu-btn:hover::before {
+  left: 140%;
+}
+
+.menu-btn:hover {
   transform: translateY(-2px);
+  border-color: var(--neon-blue);
+  background: rgba(0, 240, 255, 0.18);
+  box-shadow: 0 0 20px rgba(0, 240, 255, 0.28);
+}
+
+.menu-btn:active {
+  transform: translateY(0);
+}
+
+.menu-btn.primary {
+  background: linear-gradient(135deg, var(--neon-blue), var(--neon-green));
+  color: #031018;
+  border-color: transparent;
+  box-shadow: 0 0 20px rgba(0, 240, 255, 0.3);
+}
+
+.menu-btn.primary:hover {
   box-shadow: 0 0 28px rgba(0, 255, 136, 0.5);
+}
+
+.menu-btn.danger {
+  border-color: rgba(255, 51, 102, 0.4);
+  background: rgba(255, 51, 102, 0.08);
+  color: var(--neon-red);
+}
+
+.menu-btn.danger:hover {
+  border-color: var(--neon-red);
+  background: rgba(255, 51, 102, 0.2);
+  box-shadow: 0 0 20px rgba(255, 51, 102, 0.35);
+}
+
+.menu-btn.ghost {
+  border-color: rgba(120, 147, 176, 0.35);
+  background: rgba(120, 147, 176, 0.08);
+  color: var(--text-primary);
+}
+
+.sub-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.level-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.level-btn {
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  padding: 12px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 255, 136, 0.35);
+  background: rgba(0, 255, 136, 0.08);
+  color: var(--neon-green);
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.level-btn:hover {
+  transform: translateY(-2px);
+  background: rgba(0, 255, 136, 0.2);
+  box-shadow: 0 0 18px rgba(0, 255, 136, 0.32);
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: rgba(3, 6, 12, 0.65);
+  border: 1px solid rgba(0, 240, 255, 0.2);
+  border-radius: 6px;
+  font-size: 0.82rem;
+  color: var(--text-primary);
+}
+
+.setting-row select {
+  font-family: var(--font-mono);
+  background: #081120;
+  color: var(--neon-blue);
+  border: 1px solid rgba(0, 240, 255, 0.4);
+  border-radius: 4px;
+  padding: 4px 8px;
+}
+
+.setting-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--neon-green);
+  cursor: pointer;
 }
 
 /* Controls Footer */

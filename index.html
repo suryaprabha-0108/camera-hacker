@@ -54,14 +54,51 @@
 
         <canvas id="game-canvas" width="900" height="560" aria-label="Camera Hacker Game Canvas"></canvas>
 
-        <div id="overlay" class="overlay hidden">
+        <div id="overlay" class="overlay">
           <div class="overlay-card">
-            <div class="overlay-badge">TERMINAL_ACCESS</div>
-            <h2 id="overlay-title">SYSTEM BREACH</h2>
+            <div class="overlay-badge" id="overlay-badge">TERMINAL_ACCESS</div>
+            <h2 id="overlay-title">CAMERA HACKER</h2>
             <p id="overlay-message">
-              Use WASD or Arrow Keys to move. Press SPACE near a camera to disable it. Collect all data nodes to advance.
+              Infiltrate the security grid, disable sweeping cameras with SPACE, and extract all data nodes.
             </p>
-            <button id="overlay-btn" type="button">START MISSION</button>
+
+            <div id="main-menu-actions" class="menu-actions">
+              <button id="btn-play" class="menu-btn primary" type="button">PLAY</button>
+              <button id="btn-level-select" class="menu-btn" type="button">LEVEL SELECT</button>
+              <button id="btn-settings" class="menu-btn" type="button">SETTINGS</button>
+              <button id="btn-exit" class="menu-btn danger" type="button">EXIT</button>
+            </div>
+
+            <div id="level-select-panel" class="sub-panel hidden">
+              <div class="level-grid">
+                <button class="level-btn" data-level="1" type="button">SECTOR 01</button>
+                <button class="level-btn" data-level="2" type="button">SECTOR 02</button>
+                <button class="level-btn" data-level="3" type="button">SECTOR 03</button>
+                <button class="level-btn" data-level="4" type="button">SECTOR 04</button>
+              </div>
+              <button id="btn-level-back" class="menu-btn ghost" type="button">BACK</button>
+            </div>
+
+            <div id="settings-panel" class="sub-panel hidden">
+              <div class="setting-row">
+                <label for="setting-speed">AGENT SPEED</label>
+                <select id="setting-speed">
+                  <option value="180">STEALTH (180)</option>
+                  <option value="210" selected>STANDARD (210)</option>
+                  <option value="260">OVERCLOCK (260)</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <label for="setting-grid">SHOW TACTICAL GRID</label>
+                <input id="setting-grid" type="checkbox" checked />
+              </div>
+              <button id="btn-settings-back" class="menu-btn ghost" type="button">BACK</button>
+            </div>
+
+            <div id="mission-actions" class="menu-actions hidden">
+              <button id="overlay-btn" class="menu-btn primary" type="button">CONTINUE</button>
+              <button id="btn-return-menu" class="menu-btn ghost" type="button">MAIN MENU</button>
+            </div>
           </div>
         </div>
       </div>
