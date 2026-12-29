@@ -93,7 +93,7 @@
     x: 60,
     y: 280,
     radius: 13,
-    speed: 210,
+    speed: 175,
     facing: 0,
     state: "idle", // "idle" | "moving" | "hacking" | "detected"
     animTime: 0,
@@ -201,6 +201,18 @@
           dir: 1,
           speed: baseSpeed,
           range: 175,
+          fov: 0.48,
+          hacked: false
+        },
+        {
+          x: 310,
+          y: 440,
+          angle: -Math.PI * 0.5,
+          sweepMin: -Math.PI * 0.82,
+          sweepMax: -Math.PI * 0.18,
+          dir: 1,
+          speed: baseSpeed * 0.95,
+          range: 170,
           fov: 0.48,
           hacked: false
         }
@@ -691,8 +703,9 @@
     const isHacking = player.state === "hacking";
     const isDetected = player.state === "detected";
 
-    const stride = isMoving ? Math.sin(player.animTime * 14) : 0;
-    const breathe = !isMoving ? Math.sin(player.animTime * 3.2) * 0.6 : 0;
+    const gait = isMoving ? Math.sin(player.animTime * 11) : 0;
+    const bob = isMoving ? Math.abs(Math.cos(player.animTime * 11)) * 1.1 : Math.sin(player.animTime * 2.8) * 0.5;
+    const torsoTwist = isMoving ? gait * 0.08 : 0;
 
     // Ground shadow
     ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
@@ -700,19 +713,31 @@
     ctx.ellipse(0, 2, 13, 11, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Boots (alternating stride when moving)
-    ctx.fillStyle = "#101b2d";
+    // Articulated human legs & boots (alternating natural gait)
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#1a2940";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-2, -5);
+    ctx.lineTo(gait * 7, -6);
+    ctx.moveTo(-2, 5);
+    ctx.lineTo(-gait * 7, 6);
+    ctx.stroke();
+
+    ctx.fillStyle = "#0e1828";
     ctx.strokeStyle = "#2c4669";
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.ellipse(stride * 5, -6, 4.5, 2.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(gait * 7.5, -6, 4.2, 2.6, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.ellipse(-stride * 5, 6, 4.5, 2.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(-gait * 7.5, 6, 4.2, 2.6, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    ctx.rotate(torsoTwist);
 
     // Cyber-deck backpack rig
     ctx.fillStyle = "#0e1726";
@@ -727,30 +752,39 @@
     ctx.arc(-9.5, 0, 1.6, 0, Math.PI * 2);
     ctx.fill();
 
-    // Tactical trench shoulders & torso
+    // Tactical jacket shoulders & torso
     ctx.fillStyle = "#16253b";
     ctx.strokeStyle = isDetected ? "#ff3366" : "#2e4f75";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.ellipse(-1, 0, 8 + breathe * 0.3, 10.5 + breathe * 0.3, 0, 0, Math.PI * 2);
+    ctx.ellipse(-1, 0, 7.5 + bob * 0.25, 10.5 + bob * 0.25, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Arms & hands (extended forward when hacking)
-    const rightHandX = isHacking ? 12 : 5 + stride * 3.5;
-    const leftHandX = isHacking ? 12 : 5 - stride * 3.5;
-    ctx.fillStyle = "#1b2e47";
+    // Articulated human arms & hands (opposite to leg stride, extended when hacking)
+    const leftHandX = isHacking ? 12 : 4 - gait * 5.5;
+    const rightHandX = isHacking ? 12 : 4 + gait * 5.5;
+    ctx.strokeStyle = "#1b2e47";
+    ctx.lineWidth = 3.5;
     ctx.beginPath();
-    ctx.arc(leftHandX, -8.5, 3, 0, Math.PI * 2);
-    ctx.arc(rightHandX, 8.5, 3, 0, Math.PI * 2);
+    ctx.moveTo(0, -8);
+    ctx.lineTo(leftHandX, -8.5);
+    ctx.moveTo(0, 8);
+    ctx.lineTo(rightHandX, 8.5);
+    ctx.stroke();
+
+    ctx.fillStyle = "#d8b49a";
+    ctx.beginPath();
+    ctx.arc(leftHandX, -8.5, 2.4, 0, Math.PI * 2);
+    ctx.arc(rightHandX, 8.5, 2.4, 0, Math.PI * 2);
     ctx.fill();
 
-    // Hacker hood
+    // Hacker hood & head
     ctx.fillStyle = "#0b1320";
     ctx.strokeStyle = isDetected ? "#ff3366" : "#00f0ff";
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.arc(1, 0, 7.2, 0, Math.PI * 2);
+    ctx.arc(1 + bob * 0.2, 0, 7.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
@@ -759,7 +793,7 @@
     ctx.shadowColor = ctx.fillStyle;
     ctx.shadowBlur = 8;
     ctx.beginPath();
-    ctx.roundRect(4.5, -4.5, 3.8, 9, 2);
+    ctx.roundRect(4.5 + bob * 0.2, -4.5, 3.8, 9, 2);
     ctx.fill();
     ctx.shadowBlur = 0;
 
