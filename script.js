@@ -38,6 +38,7 @@
 
   let state = GAME_STATE.MENU;
   let level = 1;
+  let unlockedLevel = Number(localStorage.getItem("cameraHackerUnlockedLevel")) || 1;
   let lastTime = 0;
   let rafId = null;
   let showGrid = true;
@@ -388,9 +389,11 @@
     const allNodesCollected = nodes.every((n) => n.collected);
     if (allNodesCollected && circleRectCollide(player.x, player.y, player.radius, exitZone)) {
       state = GAME_STATE.VICTORY;
+      unlockedLevel = Math.max(unlockedLevel, level + 1);
+      localStorage.setItem("cameraHackerUnlockedLevel", String(unlockedLevel));
       showOverlay(
         "SECTOR CLEARED",
-        `Sector ${String(level).padStart(2, "0")} breached. Ready for the next security grid.`,
+        `Sector ${String(level).padStart(2, "0")} breached. Sector ${String(level + 1).padStart(2, "0")} is now unlocked!`,
         "NEXT SECTOR"
       );
       return;
@@ -477,7 +480,9 @@
     ctx.font = "bold 12px Orbitron, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("EXIT", exitZone.x + exitZone.w / 2, exitZone.y + exitZone.h / 2);
+    ctx.fillText("EXIT", exitZone.x + exitZone.w / 2, exitZone.y + exitZone.h / 2 - 7);
+    ctx.font = "bold 9px 'Share Tech Mono', monospace";
+    ctx.fillText(exitUnlocked ? "OPEN" : "LOCKED", exitZone.x + exitZone.w / 2, exitZone.y + exitZone.h / 2 + 9);
     ctx.restore();
 
     // Data nodes
@@ -704,11 +709,23 @@
     startGame();
   });
 
+  function refreshLevelButtons() {
+    document.querySelectorAll(".level-btn").forEach((btn) => {
+      const btnLevel = Number(btn.dataset.level) || 1;
+      const isLocked = btnLevel > unlockedLevel;
+      btn.disabled = isLocked;
+      btn.textContent = isLocked
+        ? `SECTOR ${String(btnLevel).padStart(2, "0")} (LOCKED)`
+        : `SECTOR ${String(btnLevel).padStart(2, "0")}`;
+    });
+  }
+
   btnLevelSelect.addEventListener("click", () => {
     hideAllMenuPanels();
+    refreshLevelButtons();
     overlayBadge.textContent = "SECTOR_SELECTION";
     overlayTitle.textContent = "SELECT SECTOR";
-    overlayMessage.textContent = "Choose a security sector to infiltrate.";
+    overlayMessage.textContent = "Choose an unlocked security sector to infiltrate.";
     levelSelectPanel.classList.remove("hidden");
   });
 
