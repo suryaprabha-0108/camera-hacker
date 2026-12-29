@@ -124,6 +124,36 @@
     return dx * dx + dy * dy < cr * cr;
   }
 
+  function resolveCircleRectCollisions(entity, rects) {
+    for (const rect of rects) {
+      const closestX = clamp(entity.x, rect.x, rect.x + rect.w);
+      const closestY = clamp(entity.y, rect.y, rect.y + rect.h);
+      const dx = entity.x - closestX;
+      const dy = entity.y - closestY;
+      const distSq = dx * dx + dy * dy;
+
+      if (distSq < entity.radius * entity.radius) {
+        const dist = Math.sqrt(distSq);
+        if (dist > 1e-6) {
+          const overlap = entity.radius - dist;
+          entity.x += (dx / dist) * overlap;
+          entity.y += (dy / dist) * overlap;
+        } else {
+          // Fallback if center is inside rect: push out along nearest edge
+          const leftPen = entity.x - rect.x;
+          const rightPen = rect.x + rect.w - entity.x;
+          const topPen = entity.y - rect.y;
+          const bottomPen = rect.y + rect.h - entity.y;
+          const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
+          if (minPen === leftPen) entity.x = rect.x - entity.radius;
+          else if (minPen === rightPen) entity.x = rect.x + rect.w + entity.radius;
+          else if (minPen === topPen) entity.y = rect.y - entity.radius;
+          else entity.y = rect.y + rect.h + entity.radius;
+        }
+      }
+    }
+  }
+
   function segmentIntersectsRect(x1, y1, x2, y2, rect) {
     let t0 = 0;
     let t1 = 1;
@@ -438,6 +468,7 @@
       if (!walls.some((w) => circleRectCollide(player.x, nextY, player.radius, w))) {
         player.y = nextY;
       }
+      resolveCircleRectCollisions(player, walls);
     } else if (player.hackTimer === 0) {
       player.state = "idle";
     }
