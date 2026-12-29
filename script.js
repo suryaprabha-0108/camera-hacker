@@ -104,6 +104,7 @@
   let walls = [];
   let cameras = [];
   let nodes = [];
+  let safeZones = [];
   let exitZone = { x: 820, y: 240, w: 54, h: 80 };
 
   function normalizeAngle(angle) {
@@ -210,6 +211,7 @@
     const baseSpeed = 0.52 + (sector - 1) * 0.16;
 
     if (sector === 1) {
+      safeZones = [];
       exitZone = { x: 824, y: 240, w: 52, h: 80 };
 
       // Sector 01: Beginner-friendly vertical corridor layout
@@ -252,8 +254,9 @@
         { x: 300, y: 110, radius: 10, collected: false },
         { x: 560, y: 440, radius: 10, collected: false }
       ];
-    } else {
-      // Sector 02+: Challenging multi-corridor security facility with obstacles
+    } else if (sector === 2) {
+      safeZones = [];
+      // Sector 02: Multi-corridor security facility with obstacles
       player.x = 55;
       player.y = 485;
       exitZone = { x: 824, y: 50, w: 52, h: 80 };
@@ -315,6 +318,88 @@
         { x: 240, y: 460, radius: 10, collected: false },
         { x: 530, y: 280, radius: 10, collected: false },
         { x: 770, y: 260, radius: 10, collected: false }
+      ];
+    } else {
+      // Sector 03+: Advanced facility with multiple routes, safe zone, and 4 cameras
+      player.x = 52;
+      player.y = 280;
+      exitZone = { x: 826, y: 240, w: 52, h: 80 };
+      safeZones = [{ x: 400, y: 240, w: 76, h: 80 }];
+
+      walls = [
+        // Entry split (top, middle, bottom routes)
+        { x: 140, y: 120, w: 22, h: 110 },
+        { x: 140, y: 330, w: 22, h: 110 },
+        // Upper route obstacles
+        { x: 270, y: 40, w: 22, h: 120 },
+        { x: 520, y: 80, w: 120, h: 22 },
+        // Central server-rack cover around safe zone
+        { x: 350, y: 190, w: 22, h: 180 },
+        { x: 500, y: 190, w: 22, h: 180 },
+        // Lower route obstacles
+        { x: 270, y: 400, w: 22, h: 120 },
+        { x: 520, y: 458, w: 120, h: 22 },
+        // Final approach choke points
+        { x: 710, y: 40, w: 22, h: 165 },
+        { x: 710, y: 355, w: 22, h: 165 }
+      ];
+
+      cameras = [
+        {
+          x: 220,
+          y: 90,
+          angle: Math.PI * 0.4,
+          sweepMin: Math.PI * 0.1,
+          sweepMax: Math.PI * 0.75,
+          dir: 1,
+          speed: baseSpeed * 1.05,
+          range: 175,
+          fov: 0.48,
+          hacked: false
+        },
+        {
+          x: 220,
+          y: 470,
+          angle: -Math.PI * 0.4,
+          sweepMin: -Math.PI * 0.75,
+          sweepMax: -Math.PI * 0.1,
+          dir: -1,
+          speed: baseSpeed * 1.05,
+          range: 175,
+          fov: 0.48,
+          hacked: false
+        },
+        {
+          x: 610,
+          y: 160,
+          angle: Math.PI * 0.65,
+          sweepMin: Math.PI * 0.3,
+          sweepMax: Math.PI * 0.95,
+          dir: 1,
+          speed: baseSpeed * 1.15,
+          range: 185,
+          fov: 0.5,
+          hacked: false
+        },
+        {
+          x: 610,
+          y: 400,
+          angle: -Math.PI * 0.65,
+          sweepMin: -Math.PI * 0.95,
+          sweepMax: -Math.PI * 0.3,
+          dir: -1,
+          speed: baseSpeed * 1.15,
+          range: 185,
+          fov: 0.5,
+          hacked: false
+        }
+      ];
+
+      nodes = [
+        { x: 220, y: 280, radius: 10, collected: false },
+        { x: 580, y: 40, radius: 10, collected: false },
+        { x: 580, y: 520, radius: 10, collected: false },
+        { x: 770, y: 280, radius: 10, collected: false }
       ];
     }
 
@@ -515,7 +600,11 @@
       const dx = player.x - cam.x;
       const dy = player.y - cam.y;
       const dist = Math.hypot(dx, dy);
-      if (dist <= cam.range) {
+      const playerInSafeZone = safeZones.some((sz) =>
+        circleRectCollide(player.x, player.y, player.radius, sz)
+      );
+
+      if (!playerInSafeZone && dist <= cam.range) {
         const angleToPlayer = Math.atan2(dy, dx);
         const diff = Math.abs(normalizeAngle(angleToPlayer - cam.angle));
         if (diff <= cam.fov / 2 && hasLineOfSight(cam.x, cam.y, player.x, player.y)) {
@@ -566,6 +655,23 @@
     for (const w of walls) {
       ctx.fillRect(w.x, w.y, w.w, w.h);
       ctx.strokeRect(w.x, w.y, w.w, w.h);
+    }
+
+    // Safe zones
+    for (const sz of safeZones) {
+      ctx.save();
+      ctx.fillStyle = "rgba(0, 240, 255, 0.1)";
+      ctx.strokeStyle = "rgba(0, 240, 255, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.fillRect(sz.x, sz.y, sz.w, sz.h);
+      ctx.strokeRect(sz.x, sz.y, sz.w, sz.h);
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#00f0ff";
+      ctx.font = "bold 9px 'Share Tech Mono', monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("SAFE ZONE", sz.x + sz.w / 2, sz.y + sz.h / 2 + 3);
+      ctx.restore();
     }
 
     // Exit zone
