@@ -303,7 +303,7 @@
         },
         {
           x: 760,
-          y: 430,
+          y: 400,
           angle: -Math.PI * 0.55,
           sweepMin: -Math.PI * 0.9,
           sweepMax: -Math.PI * 0.2,
