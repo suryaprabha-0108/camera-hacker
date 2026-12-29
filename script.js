@@ -38,7 +38,7 @@
 
   let state = GAME_STATE.MENU;
   let level = 1;
-  let unlockedLevel = Number(localStorage.getItem("cameraHackerUnlockedLevel")) || 1;
+  let unlockedLevel = Math.max(4, Number(localStorage.getItem("cameraHackerUnlockedLevel")) || 1);
   let lastTime = 0;
   let rafId = null;
   let showGrid = true;
@@ -339,8 +339,8 @@
           ]
         }
       ];
-    } else {
-      // Sector 03+: Advanced facility with multiple routes, safe zone, and 4 cameras
+    } else if (sector === 3) {
+      // Sector 03: Advanced facility with multiple routes, safe zone, and 4 cameras
       player.x = 52;
       player.y = 280;
       exitZone = { x: 826, y: 240, w: 52, h: 80 };
@@ -455,6 +455,133 @@
             { x: 685, y: 420 }
           ]
         }
+      ];
+    } else {
+      // Sector 04+: Multi-room security facility with camera network, 3 guards, and alternative paths
+      player.x = 50;
+      player.y = 85;
+      exitZone = { x: 826, y: 430, w: 52, h: 80 };
+      safeZones = [{ x: 425, y: 245, w: 72, h: 70 }];
+
+      walls = [
+        // West Vault & North/South room dividers
+        { x: 145, y: 40, w: 22, h: 170 },
+        { x: 145, y: 290, w: 22, h: 230 },
+        // Horizontal room partitions
+        { x: 167, y: 188, w: 170, h: 22 },
+        { x: 167, y: 350, w: 170, h: 22 },
+        // Central hub obstacles
+        { x: 390, y: 130, w: 140, h: 22 },
+        { x: 390, y: 408, w: 140, h: 22 },
+        // East Extraction Room dividers
+        { x: 630, y: 40, w: 22, h: 160 },
+        { x: 630, y: 270, w: 22, h: 130 },
+        { x: 740, y: 160, w: 22, h: 220 }
+      ];
+
+      cameras = [
+        {
+          x: 250,
+          y: 110,
+          angle: Math.PI * 0.4,
+          sweepMin: Math.PI * 0.05,
+          sweepMax: Math.PI * 0.75,
+          dir: 1,
+          speed: baseSpeed * 1.1,
+          range: 175,
+          fov: 0.48,
+          hacked: false,
+          patrol: { x1: 210, y: 110, x2: 300, y: 110, speed: 50, t: 0.4, dir: 1 }
+        },
+        {
+          x: 250,
+          y: 450,
+          angle: -Math.PI * 0.4,
+          sweepMin: -Math.PI * 0.75,
+          sweepMax: -Math.PI * 0.05,
+          dir: -1,
+          speed: baseSpeed * 1.1,
+          range: 175,
+          fov: 0.48,
+          hacked: false,
+          patrol: { x1: 210, y: 450, x2: 300, y: 450, speed: 50, t: 0.6, dir: -1 }
+        },
+        {
+          x: 575,
+          y: 120,
+          angle: Math.PI * 0.65,
+          sweepMin: Math.PI * 0.3,
+          sweepMax: Math.PI * 0.95,
+          dir: 1,
+          speed: baseSpeed * 1.2,
+          range: 185,
+          fov: 0.5,
+          hacked: false
+        },
+        {
+          x: 690,
+          y: 450,
+          angle: -Math.PI * 0.55,
+          sweepMin: -Math.PI * 0.9,
+          sweepMax: -Math.PI * 0.2,
+          dir: -1,
+          speed: baseSpeed * 1.2,
+          range: 185,
+          fov: 0.5,
+          hacked: false
+        }
+      ];
+
+      guards = [
+        {
+          x: 360,
+          y: 220,
+          facing: Math.PI * 0.5,
+          speed: 85,
+          range: 145,
+          fov: 0.52,
+          animTime: 0,
+          wpIndex: 1,
+          waypoints: [
+            { x: 360, y: 200 },
+            { x: 360, y: 360 }
+          ]
+        },
+        {
+          x: 560,
+          y: 220,
+          facing: Math.PI * 0.5,
+          speed: 90,
+          range: 150,
+          fov: 0.54,
+          animTime: 0,
+          wpIndex: 1,
+          waypoints: [
+            { x: 560, y: 190 },
+            { x: 560, y: 370 }
+          ]
+        },
+        {
+          x: 790,
+          y: 120,
+          facing: Math.PI * 0.5,
+          speed: 95,
+          range: 150,
+          fov: 0.52,
+          animTime: 0,
+          wpIndex: 1,
+          waypoints: [
+            { x: 790, y: 100 },
+            { x: 790, y: 350 }
+          ]
+        }
+      ];
+
+      nodes = [
+        { x: 250, y: 270, radius: 10, collected: false },
+        { x: 460, y: 80, radius: 10, collected: false },
+        { x: 460, y: 480, radius: 10, collected: false },
+        { x: 690, y: 110, radius: 10, collected: false }
       ];
     }
 
