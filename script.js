@@ -621,7 +621,12 @@
       ctx.fill();
       ctx.restore();
 
-      if (!cam.hacked && state === GAME_STATE.PLAYING) {
+      if (cam.hacked) {
+        ctx.fillStyle = "#7893b0";
+        ctx.font = "bold 9px 'Share Tech Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("DISABLED", cam.x, cam.y - 17);
+      } else if (state === GAME_STATE.PLAYING) {
         const isBeingHacked = activeHack && activeHack.cam === cam;
         if (isBeingHacked) {
           const barW = 54;
