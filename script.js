@@ -39,6 +39,7 @@
   let state = GAME_STATE.MENU;
   let level = 1;
   let lastTime = 0;
+  let rafId = null;
   let showGrid = true;
 
   const player = {
@@ -211,6 +212,16 @@
     }
   }
 
+  function processInput() {
+    let moveX = 0;
+    let moveY = 0;
+    if (keys.has("KeyW") || keys.has("ArrowUp")) moveY -= 1;
+    if (keys.has("KeyS") || keys.has("ArrowDown")) moveY += 1;
+    if (keys.has("KeyA") || keys.has("ArrowLeft")) moveX -= 1;
+    if (keys.has("KeyD") || keys.has("ArrowRight")) moveX += 1;
+    return { moveX, moveY };
+  }
+
   function update(dt) {
     if (state !== GAME_STATE.PLAYING) return;
 
@@ -222,12 +233,7 @@
       }
     }
 
-    let moveX = 0;
-    let moveY = 0;
-    if (keys.has("KeyW") || keys.has("ArrowUp")) moveY -= 1;
-    if (keys.has("KeyS") || keys.has("ArrowDown")) moveY += 1;
-    if (keys.has("KeyA") || keys.has("ArrowLeft")) moveX -= 1;
-    if (keys.has("KeyD") || keys.has("ArrowRight")) moveX += 1;
+    let { moveX, moveY } = processInput();
 
     if (moveX !== 0 || moveY !== 0) {
       const len = Math.hypot(moveX, moveY);
@@ -503,7 +509,13 @@
     lastTime = timestamp;
     update(dt);
     draw();
-    requestAnimationFrame(loop);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function startLoop() {
+    if (rafId !== null) return;
+    lastTime = performance.now();
+    rafId = requestAnimationFrame(loop);
   }
 
   window.addEventListener("keydown", (e) => {
@@ -589,5 +601,5 @@
 
   buildLevel(level);
   showMainMenu();
-  requestAnimationFrame(loop);
+  startLoop();
 })();
