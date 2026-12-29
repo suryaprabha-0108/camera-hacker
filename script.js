@@ -298,7 +298,8 @@
           speed: baseSpeed * 1.15,
           range: 190,
           fov: 0.52,
-          hacked: false
+          hacked: false,
+          patrol: { x1: 480, y: 130, x2: 590, y: 130, speed: 55, t: 0.5, dir: 1 }
         },
         {
           x: 760,
@@ -379,7 +380,8 @@
           speed: baseSpeed * 1.15,
           range: 185,
           fov: 0.5,
-          hacked: false
+          hacked: false,
+          patrol: { x1: 560, y: 160, x2: 660, y: 160, speed: 60, t: 0.5, dir: 1 }
         },
         {
           x: 610,
@@ -391,7 +393,8 @@
           speed: baseSpeed * 1.15,
           range: 185,
           fov: 0.5,
-          hacked: false
+          hacked: false,
+          patrol: { x1: 560, y: 400, x2: 660, y: 400, speed: 60, t: 0.5, dir: -1 }
         }
       ];
 
@@ -588,6 +591,21 @@
     for (const cam of cameras) {
       if (cam.hacked) continue;
 
+      if (cam.patrol) {
+        const p = cam.patrol;
+        const trackLen = Math.hypot(p.x2 - p.x1, p.y2 - p.y1) || 1;
+        p.t += (p.dir * p.speed * dt) / trackLen;
+        if (p.t >= 1) {
+          p.t = 1;
+          p.dir = -1;
+        } else if (p.t <= 0) {
+          p.t = 0;
+          p.dir = 1;
+        }
+        cam.x = p.x1 + (p.x2 - p.x1) * p.t;
+        cam.y = p.y1 + (p.y2 - p.y1) * p.t;
+      }
+
       cam.angle += cam.dir * cam.speed * dt;
       if (cam.angle >= cam.sweepMax) {
         cam.angle = cam.sweepMax;
@@ -706,6 +724,18 @@
 
     // Cameras & vision cones
     for (const cam of cameras) {
+      if (cam.patrol) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(0, 240, 255, 0.25)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(cam.patrol.x1, cam.patrol.y1);
+        ctx.lineTo(cam.patrol.x2, cam.patrol.y2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       if (!cam.hacked) {
         const rayCount = 24;
         const startAngle = cam.angle - cam.fov / 2;
