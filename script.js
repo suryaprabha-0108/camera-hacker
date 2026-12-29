@@ -277,29 +277,28 @@
 
       cameras = [
         {
-          x: 240,
-          y: 120,
-          angle: Math.PI * 0.35,
-          sweepMin: Math.PI * 0.05,
-          sweepMax: Math.PI * 0.7,
+          x: 220,
+          y: 310,
+          angle: Math.PI * 0.15,
+          sweepMin: -Math.PI * 0.2,
+          sweepMax: Math.PI * 0.5,
+          dir: 1,
+          speed: baseSpeed * 1.0,
+          range: 180,
+          fov: 0.48,
+          hacked: false
+        },
+        {
+          x: 415,
+          y: 460,
+          angle: -Math.PI * 0.5,
+          sweepMin: -Math.PI * 0.85,
+          sweepMax: -Math.PI * 0.15,
           dir: 1,
           speed: baseSpeed * 1.05,
           range: 185,
           fov: 0.5,
           hacked: false
-        },
-        {
-          x: 530,
-          y: 130,
-          angle: Math.PI * 0.6,
-          sweepMin: Math.PI * 0.25,
-          sweepMax: Math.PI * 0.9,
-          dir: -1,
-          speed: baseSpeed * 1.15,
-          range: 190,
-          fov: 0.52,
-          hacked: false,
-          patrol: { x1: 480, y: 130, x2: 590, y: 130, speed: 55, t: 0.5, dir: 1 }
         },
         {
           x: 760,
