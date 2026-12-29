@@ -103,6 +103,8 @@
   };
 
   let walls = [];
+  let doors = [];
+  let terminals = [];
   let cameras = [];
   let guards = [];
   let nodes = [];
@@ -187,16 +189,21 @@
     return t0 <= t1;
   }
 
+  function getSolidObstacles() {
+    return walls.concat(doors.filter((d) => !d.open));
+  }
+
   function hasLineOfSight(x1, y1, x2, y2) {
-    return !walls.some((w) => segmentIntersectsRect(x1, y1, x2, y2, w));
+    return !getSolidObstacles().some((w) => segmentIntersectsRect(x1, y1, x2, y2, w));
   }
 
   function castVisionRay(cx, cy, angle, maxRange) {
     const step = 4;
+    const solids = getSolidObstacles();
     for (let dist = step; dist <= maxRange; dist += step) {
       const rx = cx + Math.cos(angle) * dist;
       const ry = cy + Math.sin(angle) * dist;
-      if (walls.some((w) => rx >= w.x && rx <= w.x + w.w && ry >= w.y && ry <= w.y + w.h)) {
+      if (solids.some((w) => rx >= w.x && rx <= w.x + w.w && ry >= w.y && ry <= w.y + w.h)) {
         return { x: rx, y: ry };
       }
     }
@@ -215,6 +222,8 @@
     if (sector === 1) {
       safeZones = [];
       guards = [];
+      doors = [];
+      terminals = [];
       exitZone = { x: 824, y: 240, w: 52, h: 80 };
 
       // Sector 01: Beginner-friendly vertical corridor layout
@@ -259,6 +268,8 @@
       ];
     } else if (sector === 2) {
       safeZones = [];
+      doors = [];
+      terminals = [];
       // Sector 02: Multi-corridor security facility with obstacles
       player.x = 55;
       player.y = 485;
@@ -340,6 +351,8 @@
         }
       ];
     } else if (sector === 3) {
+      doors = [];
+      terminals = [];
       // Sector 03: Advanced facility with multiple routes, safe zone, and 4 cameras
       player.x = 52;
       player.y = 280;
@@ -583,6 +596,29 @@
         { x: 460, y: 480, radius: 10, collected: false },
         { x: 690, y: 110, radius: 10, collected: false }
       ];
+
+      doors = [
+        { x: 740, y: 380, w: 22, h: 140, open: false, label: "GATE A" }
+      ];
+
+      terminals = [
+        {
+          x: 460,
+          y: 110,
+          label: "DOOR CTRL",
+          activated: false,
+          action: "door",
+          targetIndex: 0
+        },
+        {
+          x: 460,
+          y: 450,
+          label: "CAM OVERRIDE",
+          activated: false,
+          action: "camera",
+          targetIndex: 3
+        }
+      ];
     }
 
     updateHud();
@@ -657,7 +693,22 @@
 
   function startCameraHack() {
     if (state !== GAME_STATE.PLAYING || activeHack) return;
-    let spottedThisFrame = false;
+
+    // Check nearby interactive terminals/switches first
+    for (const term of terminals) {
+      if (term.activated) continue;
+      if (Math.hypot(term.x - player.x, term.y - player.y) <= 55) {
+        term.activated = true;
+        if (term.action === "door" && doors[term.targetIndex]) {
+          doors[term.targetIndex].open = true;
+        } else if (term.action === "camera" && cameras[term.targetIndex]) {
+          cameras[term.targetIndex].hacked = true;
+        }
+        playHackSound();
+        updateHud();
+        return;
+      }
+    }
 
     for (const cam of cameras) {
       if (cam.hacked) continue;
@@ -739,13 +790,14 @@
         canvas.height - player.radius - 8
       );
 
-      if (!walls.some((w) => circleRectCollide(nextX, player.y, player.radius, w))) {
+      const solids = getSolidObstacles();
+      if (!solids.some((w) => circleRectCollide(nextX, player.y, player.radius, w))) {
         player.x = nextX;
       }
-      if (!walls.some((w) => circleRectCollide(player.x, nextY, player.radius, w))) {
+      if (!solids.some((w) => circleRectCollide(player.x, nextY, player.radius, w))) {
         player.y = nextY;
       }
-      resolveCircleRectCollisions(player, walls);
+      resolveCircleRectCollisions(player, solids);
     } else if (player.hackTimer === 0) {
       player.state = "idle";
     }
@@ -906,6 +958,42 @@
     for (const w of walls) {
       ctx.fillRect(w.x, w.y, w.w, w.h);
       ctx.strokeRect(w.x, w.y, w.w, w.h);
+    }
+
+    // Security doors
+    for (const door of doors) {
+      ctx.save();
+      ctx.fillStyle = door.open ? "rgba(0, 255, 136, 0.12)" : "rgba(255, 176, 32, 0.28)";
+      ctx.strokeStyle = door.open ? "#00ff88" : "#ffb020";
+      ctx.lineWidth = 2;
+      ctx.fillRect(door.x, door.y, door.w, door.h);
+      ctx.strokeRect(door.x, door.y, door.w, door.h);
+      ctx.restore();
+    }
+
+    // Interactive terminals & switches
+    for (const term of terminals) {
+      ctx.save();
+      ctx.fillStyle = term.activated ? "#0f2922" : "#122238";
+      ctx.strokeStyle = term.activated ? "#00ff88" : "#00f0ff";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(term.x - 10, term.y - 10, 20, 20, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = term.activated ? "#00ff88" : "#00f0ff";
+      ctx.font = "bold 8px 'Share Tech Mono', monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(term.activated ? "ACTIVE" : term.label, term.x, term.y - 15);
+
+      if (!term.activated && state === GAME_STATE.PLAYING) {
+        if (Math.hypot(term.x - player.x, term.y - player.y) <= 55) {
+          ctx.fillStyle = "#00ff88";
+          ctx.fillText("USE [E]", term.x, term.y + 22);
+        }
+      }
+      ctx.restore();
     }
 
     // Safe zones
